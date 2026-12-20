@@ -19,19 +19,51 @@ export function shadowLateral(planeX, alt, sunStep, sunDir) {
   return planeX + shadowOffset(alt, sunStep, sunDir);
 }
 
+// TORN SHADOW: birds, a grazed tower or a cloud bank can rip the shadow in
+// two. The fragments land either side of where the whole shadow would fall,
+// so the aim point splits; the aircraft is pulled toward the shadow side
+// (see stepFlight) until the pilot mends it skimming low over the river
+// mist, or by threading an air ring. Higher flight, wider tear.
+export function tornSpread(alt) {
+  return 0.15 + (alt / ALT_MAX) * 0.09; // fragments 0.30..0.48 apart
+}
+
+export function shadowFragments(planeX, alt, sunStep, sunDir, torn) {
+  const centre = shadowLateral(planeX, alt, sunStep, sunDir);
+  if (!torn) return [centre];
+  const spread = tornSpread(alt);
+  return [centre - spread, centre + spread];
+}
+
+// The river winds at a fixed lateral offset; renderer and mend rule share
+// this one definition so the mist you see is the mist that mends you.
+export function riverXAt(dist) {
+  return 0.62 + Math.sin(dist / 620 + 2.48) * 0.22;
+}
+
+export function canMendOverRiver(plane) {
+  return plane.alt <= 135 && Math.abs(plane.x - riverXAt(plane.dist)) <= 0.32;
+}
+
 // A high plane casts a big, pale, forgiving shadow; a low plane a small,
 // dark, precise one. Sharpness scales the gate radius that counts.
-export function shadowSharpness(alt, airframeSharp, lensBonus, inCloud, flaring) {
+export function shadowSharpness(alt, airframeSharp, lensBonus, inCloud, flaring, torn = false) {
   let s = airframeSharp + lensBonus;
   s *= 1.18 - (alt - ALT_MIN) / (ALT_MAX - ALT_MIN) * 0.42;
   if (inCloud) s *= 0.55;
   if (flaring) s *= 1.45;
+  if (torn) s *= 0.75; // a ripped shadow has soft, unreliable edges
   return Math.max(0.35, s);
 }
 
-export function judgeGate(gate, plane, shadowX, sharpness) {
+export function judgeGate(gate, plane, shadowX, sharpness, fragments = null) {
   const r = gate.radius * sharpness;
-  const shadowErr = Math.abs(shadowX - gate.x);
+  // Torn: either fragment can land the gate, but the tear itself costs aim:
+  // the winning fragment's error carries a fixed penalty, so two chances
+  // never beat one whole shadow flown well.
+  const shadowErr = fragments && fragments.length === 2
+    ? Math.min(...fragments.map((f) => Math.abs(f - gate.x))) + 0.05
+    : Math.abs(shadowX - gate.x);
   const airErr = Math.hypot(plane.x - gate.x, (plane.alt - gate.alt) / 300);
   const shadowHit = shadowErr <= r;
   const airHit = airErr <= r * 1.05;
@@ -53,6 +85,13 @@ export function stepFlight(plane, input, dt, airframe, wind, gust) {
   const agility = airframe.agility * (plane.rudderBonus || 1);
   plane.bank += ((input.roll * 0.9) - plane.bank) * Math.min(1, dt * 5);
   plane.x += (plane.bank * 0.85 * agility + wind + gust) * dt;
+  // Torn shadow, torn handling: the aircraft keeps sliding toward the side
+  // its shadow fell, and the nose wanders with it. Counter-bank or mend.
+  if (plane.torn) {
+    const pull = (plane.tornSide || 1) * 0.13;
+    plane.x += pull * dt;
+    plane.heading = (plane.heading + pull * 17 * dt + 360) % 360;
+  }
   plane.x = Math.max(-X_LIMIT, Math.min(X_LIMIT, plane.x));
   const climbRate = input.pitch * 95 * agility;
   plane.alt += climbRate * dt;

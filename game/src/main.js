@@ -1,7 +1,10 @@
 // LONGSHADOW — land your shadow in the ring before the sun takes it away.
 // State machine, input and the dawn itself: 6 valleys, 36 gates, one sunrise.
 import { AIRFRAMES, FEATS, GATE_TYPES, SUN_STEPS, VALLEYS } from "./config.js";
-import { gustAt, judgeGate, shadowLateral, shadowSharpness, stepFlight } from "./physics.js";
+import {
+  canMendOverRiver, gustAt, judgeGate, shadowFragments,
+  shadowLateral, shadowSharpness, stepFlight,
+} from "./physics.js";
 import { buildValley } from "./world.js";
 import { drawScene, project } from "./render.js";
 import { drawPause, drawResults, drawTitle, drawUpgrade, upgradeChoicesFor } from "./screens.js";
@@ -26,12 +29,15 @@ const state = {
   windNow: 0, flareCooldown: 0, flareTime: 0, lensBonus: 0,
   upgradeChoices: [], endReason: "", showRunway: false,
   valleyDamage: false, valleyGatesHit: 0,
+  torn: false, tornSide: 1, tearCooldown: 0, tornCount: 0, mendCount: 0,
+  shadowFrag: [0], farmWoken: 0, valleyFarmWoken: 0,
 };
 
 function freshPlane() {
   return {
     x: 0, alt: 240, speed: 118, heading: 82, bank: 0, pitchVis: 0,
     throttle: 0.62, dist: 0, flaring: false, rudderBonus: 1, engineBonus: 1,
+    torn: false, tornSide: 1,
   };
 }
 
@@ -74,6 +80,9 @@ function startValley(index, keepScore) {
   state.plane = { ...freshPlane(), ...keep };
   state.contractCount = 0;
   state.contractDone = false;
+  state.torn = false; // the refit crew stitches the shadow between valleys
+  state.tearCooldown = 0;
+  state.valleyFarmWoken = 0;
   state.dawnLeft = 90;
   state.valleyDamage = false;
   state.valleyGatesHit = 0;
@@ -83,6 +92,7 @@ function startValley(index, keepScore) {
     const frame = AIRFRAMES[state.airframeIndex];
     state.score = 0; state.combo = 0; state.bestCombo = 0;
     state.gatesHit = 0; state.twinHit = 0; state.valleysDone = 0;
+    state.farmWoken = 0; state.tornCount = 0; state.mendCount = 0;
     state.feats = new Set(); state.lastFeat = null; state.log = [];
     state.hullMax = frame.hull; state.hull = frame.hull;
     state.fuelMax = frame.fuel; state.fuel = frame.fuel;
@@ -131,10 +141,77 @@ function applyUpgrade(upgrade) {
   startValley(state.valleyIndex + 1, true);
 }
 
+function completeContractIfReady() {
+  const valley = VALLEYS[state.valleyIndex];
+  if (!state.contractDone && state.contractCount >= valley.contractNeed
+    && !(valley.noDamage && state.valleyDamage)) {
+    state.contractDone = true;
+    state.score += 300;
+    log(`contract complete +300 · ${valley.town} wakes`);
+    banner("CONTRACT COMPLETE +300");
+  }
+}
+
+// The shadow rips in two: aim splits, handling pulls toward the shadow
+// side. Mend it skimming the river mist or threading an air ring.
+function tearShadow(cause) {
+  if (state.torn || state.tearCooldown > 0 || state.mode !== "play") return;
+  state.torn = true;
+  state.tornSide = VALLEYS[state.valleyIndex].sunDir;
+  state.plane.torn = true;
+  state.plane.tornSide = state.tornSide;
+  state.tornCount += 1;
+  awardFeat("Torn Shadow");
+  state.shake = Math.max(state.shake, 0.7);
+  log(`shadow TORN by ${cause} — pulls ${state.tornSide > 0 ? "east" : "west"}`);
+  banner("SHADOW TORN — mend it over the river", 2.8);
+  audio.thud();
+  updateDerived(0);
+}
+
+function mendShadow(cause) {
+  if (!state.torn) return;
+  state.torn = false;
+  state.plane.torn = false;
+  state.mendCount += 1;
+  state.tearCooldown = 4; // river mist clings a while; no instant re-tear
+  state.score += 50;
+  awardFeat("Shadow Mended");
+  log(`shadow mended ${cause} +50 — one shadow again`);
+  banner("SHADOW MENDED +50", 1.8);
+  burst(state.shadowX, 0, "#4cc9f0", 30);
+  audio.gateHit(false);
+  updateDerived(0);
+}
+
+// A farmstead wakes when the shadow sweeps across it: windows light, the
+// valley counter climbs toward 18. Either torn fragment can do the waking.
+function checkFarmsteads() {
+  for (const farm of state.world.farmsteads) {
+    if (farm.woken) continue;
+    const rel = farm.dist - state.plane.dist;
+    if (Math.abs(rel) > 200) continue;
+    const swept = state.shadowFrag.some((f) => Math.abs(f - farm.x) <= 0.30);
+    if (!swept) continue;
+    farm.woken = true;
+    state.farmWoken += 1;
+    state.valleyFarmWoken += 1;
+    state.score += 75;
+    if (state.farmWoken >= 3) awardFeat("Farm Waker");
+    if (VALLEYS[state.valleyIndex].contractKind === "farm") {
+      state.contractCount += 1;
+      completeContractIfReady();
+    }
+    log(`farmstead woken +75 · ${state.farmWoken}/18 windows lit`);
+    burst(farm.x, Math.max(0, rel), "#ffd166", 22);
+    audio.gateHit(false);
+  }
+}
+
 function judgeCrossedGate(gate) {
   gate.judged = true;
   const spec = GATE_TYPES[gate.type];
-  const verdict = judgeGate(gate, state.plane, state.shadowX, state.sharpness);
+  const verdict = judgeGate(gate, state.plane, state.shadowX, state.sharpness, state.shadowFrag);
   gate.result = verdict.result;
   if (verdict.result === "hit") {
     state.combo += 1;
@@ -154,17 +231,12 @@ function judgeCrossedGate(gate) {
     if (state.inCloud) awardFeat("Cloud Blind");
     const valleyFeats = ["Farm Waker", "River Threader", "Furrow Runner", "Cinder Clearer", "Bell Ringer", "Noonshadow"];
     if (state.valleyGatesHit >= 4) awardFeat(valleyFeats[state.valleyIndex]);
-    if (gate.type === VALLEYS[state.valleyIndex].contractKind
-      || (gate.type === "twin" && VALLEYS[state.valleyIndex].contractKind !== "twin")) {
+    const kind = VALLEYS[state.valleyIndex].contractKind;
+    if (gate.type === kind || (gate.type === "twin" && kind !== "twin" && kind !== "farm")) {
       state.contractCount += 1;
-      if (!state.contractDone && state.contractCount >= VALLEYS[state.valleyIndex].contractNeed
-        && !(VALLEYS[state.valleyIndex].noDamage && state.valleyDamage)) {
-        state.contractDone = true;
-        state.score += 300;
-        log(`contract complete +300 · ${VALLEYS[state.valleyIndex].town} wakes`);
-        banner("CONTRACT COMPLETE +300");
-      }
+      completeContractIfReady();
     }
+    if (gate.type === "air" && state.torn) mendShadow("through the air ring");
     log(`${spec.label} landed +${points} (combo x${state.combo})`);
     banner(gate.type === "twin" ? "TWIN GATE — PLANE AND SHADOW!" : `${spec.label} LANDED +${points}`, 1.8);
     burst(gate.x, 0, spec.color, gate.type === "twin" ? 44 : 28);
@@ -192,26 +264,34 @@ function judgeCrossedGate(gate) {
 }
 
 function checkObstacles(prevDist) {
+  const wasInCloud = state.inCloud;
   state.inCloud = false;
+  let deepCloud = false;
   for (const ob of state.world.obstacles) {
     const rel = ob.dist - state.plane.dist;
     if (ob.kind === "cloud" && rel > -120 && rel < 260
       && Math.abs(state.plane.x - ob.x) < 0.38 && state.plane.alt > ob.alt - 70) {
       state.inCloud = true;
+      // Punching through the heart of a cloud bank shreds the shadow.
+      if (Math.abs(state.plane.x - ob.x) < 0.22 && state.plane.alt > ob.alt - 20) deepCloud = true;
     }
     if (ob.hit || prevDist >= ob.dist || state.plane.dist < ob.dist) continue;
     ob.hit = true;
     if (ob.kind === "tower" && Math.abs(state.plane.x - ob.x) < 0.10 && state.plane.alt < ob.height) {
       damage(26, "clipped a tower — hull screaming");
       awardFeat("Tower Grazer");
+      tearShadow("the tower");
     } else if (ob.kind === "birds" && Math.abs(state.plane.x - ob.x) < 0.13
       && Math.abs(state.plane.alt - ob.alt) < 48) {
       damage(14, "bird strike through the flock");
+      tearShadow("the flock");
     } else if (ob.kind === "tower" && Math.abs(state.plane.x - ob.x) < 0.2 && state.plane.alt < ob.height + 40) {
       awardFeat("Tower Grazer");
       log("grazed a tower and lived");
+      tearShadow("the tower graze");
     }
   }
+  if (deepCloud && !wasInCloud) tearShadow("the cloud bank");
 }
 
 function damage(amount, why) {
@@ -231,9 +311,12 @@ function updateDerived(dt) {
   const progress = state.world ? Math.min(1, state.plane.dist / state.world.length) : 0;
   state.sunStep = Math.min(SUN_STEPS - 1, state.valleyIndex * 2 + progress * 2);
   state.shadowX = shadowLateral(state.plane.x, state.plane.alt, state.sunStep, valley.sunDir);
+  state.shadowFrag = shadowFragments(
+    state.plane.x, state.plane.alt, state.sunStep, valley.sunDir, state.torn,
+  );
   state.sharpness = shadowSharpness(
     state.plane.alt, AIRFRAMES[state.airframeIndex].shadowSharp,
-    state.lensBonus, state.inCloud, state.plane.flaring,
+    state.lensBonus, state.inCloud, state.plane.flaring, state.torn,
   );
   state.nextGate = state.world.gates.find((g) => !g.judged) || null;
   if (dt > 0) {
@@ -284,8 +367,8 @@ function update(dt) {
   const valley = VALLEYS[state.valleyIndex];
   const prevDist = state.plane.dist;
   state.windNow = valley.wind * (state.valleyIndex % 2 ? -1 : 1) + gustAt(state.time, state.valleyIndex);
-  if (Math.abs(state.windNow) > 0.2) awardFeat("Wind Wrestler");
   state.flareCooldown = Math.max(0, state.flareCooldown - dt);
+  state.tearCooldown = Math.max(0, state.tearCooldown - dt);
   if (state.flareTime > 0) {
     state.flareTime -= dt;
     state.plane.flaring = state.flareTime > 0;
@@ -296,6 +379,8 @@ function update(dt) {
   checkObstacles(prevDist);
   if (state.mode !== "play") return;
   updateDerived(dt);
+  checkFarmsteads();
+  if (state.torn && canMendOverRiver(state.plane)) mendShadow("in the river mist");
   for (const gate of state.world.gates) {
     if (!gate.judged && prevDist < gate.dist && state.plane.dist >= gate.dist) {
       judgeCrossedGate(gate);
@@ -309,7 +394,7 @@ function update(dt) {
     if (!state.valleyDamage) awardFeat("Untouched Valley");
     if (state.valleyGatesHit === 6) awardFeat("Perfect Valley");
     if (state.fuel > state.fuelMax * 0.55) awardFeat("Fuel Miser");
-    if (state.dawnLeft > 45) awardFeat("Dawn Sprinter");
+    if (state.valleyFarmWoken === 3) awardFeat("Farm Waker");
     log(`${valley.name} complete · ${state.valleyGatesHit}/6 gates`);
     if (state.valleyIndex >= VALLEYS.length - 1) {
       state.score += 500;
@@ -323,7 +408,8 @@ function update(dt) {
   audio.update(state.plane.throttle, state.plane.speed, true);
   statusEl.textContent = `${valley.name}. Altitude ${Math.round(state.plane.alt)} metres, `
     + `speed ${Math.round(state.plane.speed)} knots, heading ${Math.round(state.plane.heading)} degrees. `
-    + `Score ${state.score}.`;
+    + `Score ${state.score}. Farmsteads woken ${state.farmWoken} of 18.`
+    + (state.torn ? " Shadow torn in two: mend it low over the river." : "");
 }
 
 function render() {
@@ -418,11 +504,20 @@ function composeShot(name) {
     state.score = 2980; state.combo = 4; state.bestCombo = 4;
     state.gatesHit = 13; state.twinHit = 2; state.contractCount = 3;
     state.hull = 86; state.fuel = 72; state.dawnLeft = 64;
-    state.feats = new Set(["First Shadow", "Twin Threader", "Combo x3", "Farm Waker"]);
-    state.lastFeat = "Twin Threader";
-    state.log = ["— The Long Furrows · Furrowgate", "SHADOW GATE landed +128 (combo x3)",
-      "AIR RING landed +146 (combo x4)", "★ feat: Twin Threader", "twin gate ahead — plane AND shadow"];
-    banner("TWIN GATE — PLANE AND SHADOW!", 99);
+    // Torn by the flock a moment ago; the east fragment just woke a farm.
+    state.torn = true; state.tornSide = 1; state.tornCount = 1;
+    state.plane.torn = true; state.plane.tornSide = 1;
+    state.farmWoken = 7; state.valleyFarmWoken = 1;
+    const farm = state.world.farmsteads[0];
+    farm.dist = state.plane.dist + 160; farm.x = 0.52; farm.woken = true;
+    state.world.farmsteads[1].dist = state.plane.dist + 1250;
+    state.world.farmsteads[1].x = -0.55;
+    state.feats = new Set(["First Shadow", "Twin Threader", "Combo x3", "Farm Waker", "Torn Shadow"]);
+    state.lastFeat = "Torn Shadow";
+    state.log = ["— The Long Furrows · Furrowgate", "AIR RING landed +146 (combo x4)",
+      "farmstead woken +75 · 7/18 windows lit", "★ feat: Torn Shadow",
+      "shadow TORN by the flock — pulls east"];
+    banner("SHADOW TORN — mend it over the river", 99);
     updateDerived(0);
     burst(twin.x, 300, "#ff5d8f", 18);
   } else if (name === "noon") {
@@ -439,6 +534,9 @@ function composeShot(name) {
     state.windNow = -0.21;
     state.score = 4710; state.combo = 6; state.bestCombo = 8;
     state.gatesHit = 27; state.twinHit = 7; state.contractCount = 3;
+    state.farmWoken = 16; state.valleyFarmWoken = 1;
+    state.tornCount = 2; state.mendCount = 2;
+    state.world.farmsteads[0].woken = true;
     state.hull = 64; state.fuel = 38; state.dawnLeft = 41;
     state.feats = new Set(FEATS.slice(0, 14));
     state.lastFeat = "Bell Ringer";
@@ -453,6 +551,8 @@ function composeShot(name) {
     state.time = 6.1;
     state.plane.dist = 2600; state.plane.x = 0.22; state.plane.alt = 292;
     state.score = 1320; state.gatesHit = 5; state.valleysDone = 1;
+    state.farmWoken = 3; state.valleyFarmWoken = 3;
+    state.world.farmsteads.forEach((f) => { f.woken = true; });
     state.feats = new Set(["First Shadow", "Combo x3", "Farm Waker", "Untouched Valley"]);
     state.upgradeChoices = upgradeChoicesFor(0);
     state.log = ["First Light Fields complete · 5/6 gates", "contract complete +300 · Emberwick wakes"];
@@ -466,7 +566,9 @@ function composeShot(name) {
     state.plane.heading = 91; state.showRunway = true;
     state.score = 5640; state.gatesHit = 31; state.twinHit = 9;
     state.bestCombo = 8; state.valleysDone = 6;
-    state.feats = new Set(FEATS.slice(0, 17));
+    state.farmWoken = 17; state.valleyFarmWoken = 2;
+    state.tornCount = 3; state.mendCount = 3;
+    state.feats = new Set([...FEATS.slice(0, 15), "Torn Shadow", "Shadow Mended"]);
     state.endReason = "All six valleys woken, runway ahead, shadow folded neatly beneath you. +500";
     state.log = ["Noonshadow Vale complete · 6/6 gates", "★ feat: Full Dawn"];
     updateDerived(0);
@@ -486,4 +588,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.__longshadow = { state, startGame, version: "1.0.0" };
+window.__longshadow = { state, startGame, version: "2.0.0" };

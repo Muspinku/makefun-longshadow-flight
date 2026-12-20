@@ -7,12 +7,14 @@ export function drawTitle(ctx, state, W, H) {
   ctx.save();
   ctx.fillStyle = "rgba(14,10,40,0.45)";
   ctx.fillRect(0, 0, W, H);
-  panel(ctx, W / 2 - 430, 26, 860, 118, 0.82);
-  text(ctx, "LONGSHADOW", W / 2, 66, 54, "#ffd166", "center", 900);
+  panel(ctx, W / 2 - 430, 20, 860, 134, 0.82);
+  text(ctx, "LONGSHADOW", W / 2, 58, 54, "#ffd166", "center", 900);
   text(ctx, "Land your shadow in the ring before the sun takes it away",
-    W / 2, 106, 20, "#ffffff", "center", 700);
-  text(ctx, "36 Dawn Gates · 6 Valleys · 3 Airframes · 12 Sun Angles · 24 Feats",
-    W / 2, 132, 15, "#4cc9f0", "center", 800);
+    W / 2, 96, 20, "#ffffff", "center", 700);
+  text(ctx, "36 Dawn Gates · 18 Farmsteads to Wake · 6 Valleys · 3 Airframes · 12 Sun Angles · 24 Feats",
+    W / 2, 120, 14.5, "#4cc9f0", "center", 800);
+  text(ctx, "Birds, towers and cloud banks can TEAR your shadow in two — mend it skimming the river mist",
+    W / 2, 141, 13.5, "#ff8f8f", "center", 800);
   // Airframe cards; the selected one is lit.
   AIRFRAMES.forEach((frame, i) => {
     const x = W / 2 - 430 + i * 292;
@@ -42,7 +44,7 @@ export function drawUpgrade(ctx, state, W, H) {
   ctx.fillRect(0, 0, W, H);
   panel(ctx, W / 2 - 430, 30, 860, 104, 0.86);
   text(ctx, `${valley.name} wakes beneath you`, W / 2, 66, 34, "#ffd166", "center", 900);
-  text(ctx, `Score ${state.score.toLocaleString("en-US")} · gates ${state.gatesHit}/36 · feats ${state.feats.size}/${FEATS.length} · sun step ${Math.min(12, Math.floor(state.sunStep) + 1)}/12`,
+  text(ctx, `Score ${state.score.toLocaleString("en-US")} · gates ${state.gatesHit}/36 · farmsteads woken ${state.farmWoken}/18 · feats ${state.feats.size}/${FEATS.length} · sun step ${Math.min(12, Math.floor(state.sunStep) + 1)}/12`,
     W / 2, 102, 16, "#ffffff", "center", 700);
   text(ctx, "Choose one refit before the next valley — press 1, 2 or 3", W / 2, 126, 14, "#4cc9f0", "center", 800);
   state.upgradeChoices.forEach((upgrade, i) => {
@@ -81,13 +83,15 @@ export function drawResults(ctx, state, W, H) {
   const rows = [
     ["Final score", state.score.toLocaleString("en-US")],
     ["Dawn gates landed", `${state.gatesHit} / 36`],
+    ["Farmsteads woken", `${state.farmWoken} / 18`],
     ["Twin gates threaded", String(state.twinHit)],
     ["Best combo", `x${state.bestCombo}`],
+    ["Shadow torn / mended", `${state.tornCount || 0} / ${state.mendCount || 0}`],
     ["Feats earned", `${state.feats.size} / ${FEATS.length}`],
     ["Valleys woken", `${state.valleysDone} / 6`],
   ];
   rows.forEach(([label, value], i) => {
-    const y = 150 + i * 34;
+    const y = 144 + i * 29;
     text(ctx, label, W / 2 - 110, y, 16, "#cfd2ff", "left", 700);
     text(ctx, value, W / 2 + 300, y, 17, "#ffffff", "right", 900);
   });

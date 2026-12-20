@@ -8,19 +8,31 @@
 
 A dawn flight game for [make.fun](https://make.fun/bounty/best-flight-game-20261220-1200).
 You do not aim the aircraft at the ground rings — you aim its **shadow**.
-At first light the shadow is thrown far sideways of the plane; as the sun
-climbs its 12 steps toward noon, the shadow walks in underneath you and the
-gates tighten. Altitude stretches and blurs the shadow, clouds fade it,
-wind pushes the plane but not the ring, and twin gates demand the aircraft
-and its shadow in two rings in the same instant.
+At first light the shadow is thrown far sideways of the plane, stretched
+long across the fields; as the sun climbs its 12 steps toward noon, the
+shadow walks in underneath you and the gates tighten. Altitude stretches
+and blurs the shadow, clouds fade it, wind pushes the plane but not the
+ring, and twin gates demand the aircraft and its shadow in two rings in
+the same instant.
+
+**Your shadow can tear.** Clip a bird flock, graze a tower or punch through
+a cloud bank and the shadow rips into two fragments: the aim point splits
+either side of the ring and the aircraft keeps sliding toward the shadow
+side. Mend it by skimming low over the river mist, or by threading an air
+ring — until then, every gate is flown with a ripped shadow.
+
+**Wake the farmsteads.** 18 farmsteads sleep across the six valleys. Sweep
+your shadow (or either torn fragment) across one and its windows light:
++75 points, one more household awake before noon.
 
 ## Content
 
 - **36 dawn gates** across **6 valleys** (shadow gates, air rings, twin gates)
+- **18 farmsteads to wake** — 3 per valley, woken by your shadow crossing them
 - **3 airframes** — Kestrel (balanced), Albatross (slow, razor shadow), Dart (fast, blurry)
 - **12 sun angles** — the aim point moves all game long
 - **24 feats**, per-valley contracts, refit choices between valleys
-- Towers, bird flocks, cloud banks, gusts, fuel, hull, dawn clock
+- Torn-shadow handling, towers, bird flocks, cloud banks, gusts, fuel, hull, dawn clock
 - Procedural WebAudio engine/wind/chimes; no assets, no network
 
 ## Play
@@ -33,13 +45,16 @@ http://localhost:8080) and open it in a desktop browser.
 - Mouse drag steers · `P` pause · `M` mute · `1/2/3` pick airframe / refit
 
 Watch the **shadow alignment track** at the bottom: gold diamond is your
-shadow, white triangle is your plane, the dashed line is where the plane
-must sit for the shadow to land in the next ring.
+shadow (two red diamonds when it is torn), white triangle is your plane,
+the blue tick is the river to skim when you need a mend, and the dashed
+line is where the plane must sit for the shadow to land in the next ring.
 
 ## Verify
 
 `node tools/simulate.mjs` flies the whole dawn headlessly with three
 policies and proves aiming the shadow beats aiming the plane, the gates
-are reachable, and the hull survives.
+are reachable, the hull survives, the shadow really tears and mends under
+the same rules the game uses, and farmsteads wake when the shadow crosses
+them.
 
 MIT licensed. Built for the make.fun flight game bounty.

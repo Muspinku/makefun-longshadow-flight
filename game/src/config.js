@@ -1,9 +1,11 @@
 // LONGSHADOW content tables. Every number in the entry title is counted from
-// these tables: 6 valleys x 6 gates = 36 dawn gates, 3 airframes, 12 sun
-// angle steps across the dawn, 24 feats.
+// these tables: 6 valleys x 6 gates = 36 dawn gates, 6 valleys x 3
+// farmsteads = 18 farmsteads to wake, 3 airframes, 12 sun angle steps
+// across the dawn, 24 feats.
 
 export const SUN_STEPS = 12; // sun climbs one step every half valley
 export const GATES_PER_VALLEY = 6;
+export const FARMSTEADS_PER_VALLEY = 3; // shadow wakes them, windows light
 
 export const AIRFRAMES = [
   {
@@ -29,7 +31,7 @@ export const AIRFRAMES = [
 export const VALLEYS = [
   {
     name: "First Light Fields", sunDir: -1, wind: 0.04, gateRadius: 0.20,
-    contract: "Wake 4 farmsteads with your shadow", contractNeed: 4, contractKind: "shadow",
+    contract: "Wake 2 farmsteads with your shadow", contractNeed: 2, contractKind: "farm",
     sky: ["#2b2a5e", "#b84a6e", "#ffb35c"], field: ["#7a9a3d", "#a8b545", "#5d8438", "#c9a227"],
     mountain: "#3d3566", river: "#4cc9f0", town: "Emberwick",
   },
@@ -70,7 +72,7 @@ export const FEATS = [
   "Low and Long", "High Noon Aim", "Flare Save", "Near Miss Artist",
   "Farm Waker", "River Threader", "Furrow Runner", "Cinder Clearer",
   "Bell Ringer", "Noonshadow", "Untouched Valley", "Fuel Miser",
-  "Wind Wrestler", "Cloud Blind", "Tower Grazer", "Dawn Sprinter",
+  "Torn Shadow", "Cloud Blind", "Tower Grazer", "Shadow Mended",
   "Perfect Valley", "Shadow Sniper", "Full Dawn",
 ];
 

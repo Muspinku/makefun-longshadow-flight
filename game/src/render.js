@@ -2,6 +2,7 @@
 // shadow, gates ahead, and a dense instrument HUD. Everything is drawn from
 // live game state; screenshots are real frames of this code.
 import { AIRFRAMES, FEATS, GATE_TYPES, SUN_STEPS, VALLEYS } from "./config.js";
+import { riverXAt } from "./physics.js";
 
 export function panel(ctx, x, y, w, h, alpha = 0.72) {
   ctx.save();
@@ -109,6 +110,19 @@ function drawSky(ctx, state, W, H) {
     ctx.stroke();
   }
   ctx.restore();
+  // Soft sun rays fanning across the dawn, opposite the shadow's throw.
+  ctx.save();
+  ctx.lineCap = "round";
+  for (let i = 0; i < 5; i++) {
+    const spread = (i - 2) * 0.16;
+    ctx.strokeStyle = `rgba(255,214,140,${0.10 - Math.abs(i - 2) * 0.018})`;
+    ctx.lineWidth = H * (0.055 - Math.abs(i - 2) * 0.008);
+    ctx.beginPath();
+    ctx.moveTo(sunX, sunY);
+    ctx.lineTo(sunX + valley.sunDir * W * 0.85, sunY + H * (0.34 + spread));
+    ctx.stroke();
+  }
+  ctx.restore();
   // Layered mountain ridges.
   for (let layer = 0; layer < 2; layer++) {
     ctx.save();
@@ -157,14 +171,45 @@ function drawFields(ctx, state, W, H) {
       ctx.stroke();
     }
   }
-  // River winding through the valley and a dirt road beside it.
+  // Ploughed furrows raking across the fields, so the ground has grain and
+  // the long shadow has something to stretch over.
+  ctx.save();
+  ctx.strokeStyle = "rgba(46,64,22,0.20)";
+  ctx.lineCap = "round";
+  for (let d = 40; d < 2200; d += 85) {
+    const t = 150 / (150 + d);
+    ctx.lineWidth = Math.max(1, 3.2 * t);
+    ctx.beginPath();
+    for (let x = -1.8; x <= 1.81; x += 0.3) {
+      const p = project(state, W, H, x, d + Math.sin(x * 2.1) * 26);
+      if (x === -1.8) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+  // Dawn warmth pooling on the sun side of the valley floor.
+  ctx.save();
+  const sunSideX = valley.sunDir < 0 ? W : 0;
+  const warm = ctx.createLinearGradient(sunSideX, 0, W - sunSideX, 0);
+  warm.addColorStop(0, "rgba(255,176,92,0.20)");
+  warm.addColorStop(0.55, "rgba(255,176,92,0)");
+  ctx.fillStyle = warm;
+  ctx.fillRect(0, horizonY(H), W, H - horizonY(H));
+  ctx.restore();
+  // River winding through the valley and a dirt road beside it. The river's
+  // centre line is riverXAt() from physics: skim it low to mend a torn
+  // shadow in its mist.
   for (const [offset, color, width] of [[0.62, valley.river, 15], [-0.78, "#cbb27a", 8]]) {
     ctx.save();
     ctx.strokeStyle = color;
     ctx.lineCap = "round";
     for (let d = 2200; d > 0; d -= 130) {
-      const wx = offset + Math.sin((d + state.plane.dist) / 620 + offset * 4) * 0.22;
-      const wx2 = offset + Math.sin((d - 130 + state.plane.dist) / 620 + offset * 4) * 0.22;
+      const wx = offset === 0.62
+        ? riverXAt(d + state.plane.dist)
+        : offset + Math.sin((d + state.plane.dist) / 620 + offset * 4) * 0.22;
+      const wx2 = offset === 0.62
+        ? riverXAt(Math.max(0, d - 130) + state.plane.dist)
+        : offset + Math.sin((d - 130 + state.plane.dist) / 620 + offset * 4) * 0.22;
       const p1 = project(state, W, H, wx, d);
       const p2 = project(state, W, H, wx2, Math.max(0, d - 130));
       ctx.lineWidth = Math.max(1, width * p1.t * 2.2);
@@ -246,33 +291,120 @@ function drawScenery(ctx, state, W, H) {
   }
 }
 
+// 18 farmsteads, 3 per valley. Asleep: dark windows, long dawn shadow of
+// its own. Woken by your shadow sweeping over it: every window lit, halo
+// on the yard, chimney smoke up. The counter lives in the HUD.
+function drawFarmsteads(ctx, state, W, H) {
+  const valley = VALLEYS[state.valleyIndex];
+  const farms = [...state.world.farmsteads]
+    .map((f) => ({ ...f, rel: f.dist - state.plane.dist }))
+    .filter((f) => f.rel > -40 && f.rel < 2100)
+    .sort((a, b) => b.rel - a.rel);
+  for (const farm of farms) {
+    const p = project(state, W, H, farm.x, Math.max(0, farm.rel));
+    const s = p.t * (H / 480);
+    if (s < 0.04) continue;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    // The farmstead's own long shadow, thrown the same way as yours.
+    ctx.fillStyle = "rgba(29,24,54,0.35)";
+    ctx.beginPath();
+    ctx.ellipse(valley.sunDir * 62 * s, 3 * s, 74 * s, 9 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (farm.woken) {
+      const halo = ctx.createRadialGradient(0, -18 * s, 4, 0, -18 * s, 95 * s);
+      halo.addColorStop(0, "rgba(255,209,102,0.55)");
+      halo.addColorStop(1, "rgba(255,209,102,0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(0, -18 * s, 95 * s, 0, Math.PI * 2); ctx.fill();
+    }
+    // Barn, house and silo cluster.
+    const houseW = 78 * s, houseH = 44 * s;
+    ctx.fillStyle = "#a63d2f";
+    ctx.fillRect(-houseW * 1.05, -houseH * 0.82, houseW * 0.72, houseH * 0.82);
+    ctx.fillStyle = "#5e3a2e";
+    ctx.beginPath();
+    ctx.moveTo(-houseW * 1.1, -houseH * 0.82);
+    ctx.lineTo(-houseW * 0.69, -houseH * 1.22);
+    ctx.lineTo(-houseW * 0.28, -houseH * 0.82);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#e8dcc3";
+    ctx.fillRect(-houseW / 2, -houseH, houseW, houseH);
+    ctx.fillStyle = "#7a4a35";
+    ctx.beginPath();
+    ctx.moveTo(-houseW / 2 - 5 * s, -houseH);
+    ctx.lineTo(0, -houseH - 20 * s);
+    ctx.lineTo(houseW / 2 + 5 * s, -houseH);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#b8bcc4";
+    ctx.fillRect(houseW * 0.62, -houseH * 1.45, 15 * s, houseH * 1.45);
+    ctx.fillStyle = "#8d929c";
+    ctx.beginPath(); ctx.arc(houseW * 0.62 + 7.5 * s, -houseH * 1.45, 7.5 * s, Math.PI, 0); ctx.fill();
+    // Windows: dark asleep, gold awake. Door and chimney smoke when woken.
+    ctx.fillStyle = farm.woken ? "#ffd166" : "#2b2440";
+    for (const wx of [-0.34, -0.08, 0.20]) {
+      ctx.fillRect(wx * houseW, -houseH * 0.72, Math.max(2, 9 * s), Math.max(2, 11 * s));
+    }
+    ctx.fillStyle = farm.woken ? "#ffb35c" : "#3a2c22";
+    ctx.fillRect(-4 * s, -houseH * 0.52, 9 * s, houseH * 0.52);
+    if (farm.woken) {
+      ctx.strokeStyle = "rgba(255,247,230,0.75)";
+      ctx.lineWidth = Math.max(1.2, 3 * s);
+      ctx.beginPath();
+      ctx.moveTo(houseW * 0.3, -houseH - 14 * s);
+      ctx.quadraticCurveTo(houseW * 0.42, -houseH - 34 * s, houseW * 0.3 + Math.sin(state.time * 2 + farm.phase) * 6 * s, -houseH - 52 * s);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (state.mode === "play" && farm.rel > 0 && farm.rel < 950) {
+      const label = farm.woken ? "FARMSTEAD WOKEN ✓" : "farmstead asleep";
+      const near = farm.rel < 260;
+      const lx = near ? Math.min(W - 400, p.x + 118) : p.x;
+      const ly = near ? p.y - 6 : p.y - 78 * s - 12;
+      panel(ctx, lx - 72, ly - 12, 144, 24, 0.72);
+      text(ctx, label, lx, ly, 12, farm.woken ? "#ffd166" : "#cfd2ff", "center", 900);
+    }
+  }
+}
+
 function drawGate(ctx, state, W, H, gate) {
   const rel = gate.dist - state.plane.dist;
   if (rel < -60 || rel > 2300) return;
   const spec = GATE_TYPES[gate.type];
   const ground = project(state, W, H, gate.x, Math.max(0, rel));
-  const rx = Math.max(5, gate.radius * W * 0.27 * (0.12 + 0.88 * ground.t) * 1.9);
+  const rx = Math.max(6, gate.radius * W * 0.27 * (0.12 + 0.88 * ground.t) * 2.35);
   const isNext = state.nextGate === gate;
   const pulse = isNext ? 1 + Math.sin(state.time * 5) * 0.05 : 1;
   ctx.save();
   if (gate.judged) ctx.globalAlpha = 0.35;
+  else if (!isNext) ctx.globalAlpha = 0.5;
   // Light pillar so the gate reads from far away.
-  const pillar = ctx.createLinearGradient(0, ground.y - H * 0.42 * ground.t, 0, ground.y);
+  const pillar = ctx.createLinearGradient(0, ground.y - H * 0.46 * ground.t, 0, ground.y);
   pillar.addColorStop(0, "rgba(255,255,255,0)");
-  pillar.addColorStop(1, spec.color + "55");
+  pillar.addColorStop(1, spec.color + "88");
   ctx.fillStyle = pillar;
-  ctx.fillRect(ground.x - rx * 0.32, ground.y - H * 0.42 * ground.t, rx * 0.64, H * 0.42 * ground.t);
+  ctx.fillRect(ground.x - rx * 0.42, ground.y - H * 0.46 * ground.t, rx * 0.84, H * 0.46 * ground.t);
   if (gate.type !== "air") {
+    // Halo first, then the ring, then the bullseye the shadow must cover.
+    ctx.strokeStyle = (gate.result === "hit" ? "#7CFC9A" : spec.color) + "55";
+    ctx.lineWidth = Math.max(4, 16 * ground.t);
+    ctx.beginPath();
+    ctx.ellipse(ground.x, ground.y, rx * pulse, rx * 0.40 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.strokeStyle = gate.result === "hit" ? "#7CFC9A" : spec.color;
-    ctx.lineWidth = Math.max(2, 7 * ground.t);
+    ctx.lineWidth = Math.max(2.5, 8 * ground.t);
     ctx.beginPath();
-    ctx.ellipse(ground.x, ground.y, rx * pulse, rx * 0.34 * pulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(ground.x, ground.y, rx * pulse, rx * 0.40 * pulse, 0, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.strokeStyle = "rgba(255,255,255,0.75)";
-    ctx.lineWidth = Math.max(1, 2.5 * ground.t);
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    ctx.lineWidth = Math.max(1.2, 3 * ground.t);
     ctx.beginPath();
-    ctx.ellipse(ground.x, ground.y, rx * 0.72 * pulse, rx * 0.24 * pulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(ground.x, ground.y, rx * 0.52 * pulse, rx * 0.21 * pulse, 0, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.ellipse(ground.x, ground.y, Math.max(2, rx * 0.09), Math.max(1.2, rx * 0.045), 0, 0, Math.PI * 2);
+    ctx.fill();
   }
   if (gate.type !== "shadow") {
     const altY = altScreenY(gate.alt, H);
@@ -292,10 +424,22 @@ function drawGate(ctx, state, W, H, gate) {
       ctx.fill();
     }
   }
-  if (isNext && rel > 0) {
-    const labelY = gate.type === "shadow" ? ground.y - rx * 0.55 - 14 : ground.y - H * 0.30 * ground.t - 12;
-    panel(ctx, ground.x - 92, labelY - 15, 184, 30, 0.66);
-    text(ctx, `${spec.label} · ${Math.max(0, Math.round(rel))} m`, ground.x, labelY, 14, spec.color, "center", 900);
+  if (isNext && rel > 0 && state.mode === "play") {
+    // Label rides above the ring itself, clear of cloud banks and the plane.
+    const altY = altScreenY(gate.alt, H);
+    const ringTop = gate.type === "shadow"
+      ? ground.y - rx * 0.40
+      : horizonY(H) + (altY - horizonY(H)) * ground.t - rx * 0.82;
+    const labelY = Math.max(92, ringTop - 24);
+    const labelX = Math.max(210, Math.min(W - 380, ground.x));
+    panel(ctx, labelX - 98, labelY - 16, 196, 32, 0.78);
+    text(ctx, `${spec.label} · ${Math.max(0, Math.round(rel))} m`, labelX, labelY, 15, spec.color, "center", 900);
+    ctx.strokeStyle = spec.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(labelX, labelY + 16);
+    ctx.lineTo(ground.x, ringTop + 4);
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -356,11 +500,13 @@ function drawObstacles(ctx, state, W, H) {
 
 // Rear chase view of the aircraft; also used, flattened and darkened, as its
 // shadow silhouette on the fields below.
-export function drawPlaneShape(ctx, x, y, scale, bank, airframe, shadowMode, alpha) {
+export function drawPlaneShape(ctx, x, y, scale, bank, airframe, shadowMode, alpha, stretch = 1) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(bank * (shadowMode ? 0.25 : 0.55));
-  ctx.scale(scale, scale * (shadowMode ? 0.34 : 1));
+  // Shadow silhouettes stretch sideways along the sun's throw: at first
+  // light the shadow is far longer than the aircraft that casts it.
+  ctx.scale(scale * stretch, scale * (shadowMode ? 0.44 : 1));
   ctx.globalAlpha = alpha;
   const paint = shadowMode ? "#1d1836" : airframe.paint;
   const stripe = shadowMode ? "#1d1836" : airframe.stripe;
@@ -415,26 +561,83 @@ export function drawPlaneShape(ctx, x, y, scale, bank, airframe, shadowMode, alp
 
 function drawPlaneAndShadow(ctx, state, W, H) {
   const airframe = AIRFRAMES[state.airframeIndex];
+  const valley = VALLEYS[state.valleyIndex];
   const pp = planeScreen(state, W, H);
   const sp = shadowScreen(state, W, H);
   const u = H / 480;
-  // Sun ray from aircraft to shadow: the whole mechanic in one dashed line.
+  const frags = state.shadowFrag && state.shadowFrag.length ? state.shadowFrag : [state.shadowX];
+  const fragScreen = frags.map((f) => W / 2 + f * W * 0.27);
+  // Sun rays from aircraft to each shadow fragment: the mechanic in lines.
   ctx.save();
-  ctx.strokeStyle = "rgba(255,224,150,0.75)";
+  ctx.strokeStyle = "rgba(255,224,150,0.8)";
   ctx.lineWidth = 2;
   ctx.setLineDash([7, 7]);
-  ctx.beginPath(); ctx.moveTo(pp.x, pp.y + 18 * u); ctx.lineTo(sp.x, sp.y); ctx.stroke();
+  for (const fx of fragScreen) {
+    ctx.beginPath(); ctx.moveTo(pp.x, pp.y + 18 * u); ctx.lineTo(fx, sp.y); ctx.stroke();
+  }
   ctx.setLineDash([]);
   ctx.restore();
-  const shadowScale = (1.18 + state.plane.alt / 430) * u;
-  const shadowAlpha = Math.max(0.22, Math.min(0.68, 0.44 * state.sharpness));
-  drawPlaneShape(ctx, sp.x, sp.y, shadowScale, state.plane.bank, airframe, true, shadowAlpha);
-  // Shadow label with a leader tick.
-  panel(ctx, sp.x - 58, sp.y - 40 * u, 116, 22, 0.6);
-  text(ctx, "YOUR SHADOW", sp.x, sp.y - 29 * u, 12, "#ffd166", "center", 900);
+  // The long shadow itself: stretched hard sideways at first light, easing
+  // toward the aircraft's own size as the sun climbs its 12 steps.
+  const climb = Math.min(1, Math.max(0, state.sunStep / (SUN_STEPS - 1)));
+  const stretch = 1.85 - climb * 0.8;
+  const shadowScale = (1.12 + state.plane.alt / 430 * 0.45) * u;
+  const shadowAlpha = Math.max(0.38, Math.min(0.85, 0.62 * state.sharpness));
+  // Dark streak on the ground from beneath the plane to the shadow's tip,
+  // so the throw reads even where the silhouette thins out.
+  ctx.save();
+  ctx.fillStyle = `rgba(29,24,54,${shadowAlpha * 0.6})`;
+  const tipX = sp.x + valley.sunDir * 120 * stretch * u;
+  ctx.beginPath();
+  ctx.moveTo(pp.x, sp.y - 10 * u);
+  ctx.lineTo(tipX, sp.y - 2 * u);
+  ctx.lineTo(tipX, sp.y + 5 * u);
+  ctx.lineTo(pp.x, sp.y + 13 * u);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  if (state.torn && fragScreen.length === 2) {
+    // Two ripped halves, canted apart, wisps of shadow between them.
+    fragScreen.forEach((fx, i) => {
+      const cant = (i === 0 ? -0.35 : 0.35) + state.plane.bank;
+      drawPlaneShape(ctx, fx, sp.y, shadowScale * 0.62, cant, airframe, true,
+        Math.min(0.9, shadowAlpha + 0.22), stretch * 0.8);
+    });
+    ctx.save();
+    ctx.strokeStyle = `rgba(29,24,54,${shadowAlpha})`;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([3, 9]);
+    ctx.beginPath();
+    ctx.moveTo(fragScreen[0] + 30 * u, sp.y - 4 * u);
+    ctx.quadraticCurveTo(sp.x, sp.y - 18 * u, fragScreen[1] - 30 * u, sp.y - 4 * u);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  } else {
+    drawPlaneShape(ctx, sp.x, sp.y, shadowScale, state.plane.bank, airframe, true,
+      shadowAlpha, stretch);
+  }
   drawPlaneShape(ctx, pp.x, pp.y, 1.02 * u, state.plane.bank, airframe, false, 1);
   if (state.plane.flaring) {
     text(ctx, "FLARE!", pp.x, pp.y - 58 * u, 16, "#7CFC9A", "center", 900);
+  }
+  // Shadow label, parked clear of the aircraft with a leader to the shadow.
+  if (state.mode === "play") {
+  const tornLabel = state.torn && fragScreen.length === 2;
+  const labelText = tornLabel ? "YOUR SHADOW — TORN IN TWO" : "YOUR SHADOW";
+  const labelW = tornLabel ? 218 : 124;
+  const labelX = Math.max(190, Math.min(W - 400,
+    tornLabel ? sp.x : sp.x + valley.sunDir * 150 * u));
+  const labelY = sp.y - 52 * u;
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,209,102,0.85)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(labelX, labelY + 13);
+  ctx.lineTo(sp.x, sp.y - 12 * u);
+  ctx.stroke();
+  ctx.restore();
+  panel(ctx, labelX - labelW / 2, labelY - 13, labelW, 26, 0.72);
+  text(ctx, labelText, labelX, labelY, 13, tornLabel ? "#ff8f8f" : "#ffd166", "center", 900);
   }
 }
 
@@ -524,19 +727,28 @@ function drawHUD(ctx, state, W, H) {
   dial(ctx, 64, 132, 36, (p.alt - 40) / 390, "ALT m", `${Math.round(p.alt)}`, "#4cc9f0");
   dial(ctx, 64, 226, 36, p.speed / 200, "SPD kt", `${Math.round(p.speed)}`, "#ffd166");
   dial(ctx, 64, 320, 36, Math.min(1, state.sharpness / 1.8), "SHADOW", `${state.sharpness.toFixed(2)}x`, "#ff5d8f");
-  // Right panel: contract, feats, flight log.
+  // Right panel: contract, farmsteads, feats, flight log, shadow state.
   panel(ctx, W - 262, 86, 250, 268);
-  text(ctx, "CONTRACT", W - 248, 104, 12, "#ffd166", "left", 900);
-  text(ctx, valley.contract, W - 248, 124, 12.5, "#ffffff", "left", 700);
+  text(ctx, "CONTRACT", W - 248, 102, 12, "#ffd166", "left", 900);
+  text(ctx, valley.contract, W - 248, 120, 12.5, "#ffffff", "left", 700);
   text(ctx, `${Math.min(state.contractCount, valley.contractNeed)}/${valley.contractNeed} · ${valley.town} wakes at dawn`,
-    W - 248, 144, 12, state.contractDone ? "#7CFC9A" : "#cfd2ff", "left", 700);
-  text(ctx, `FEATS ${state.feats.size}/${FEATS.length}`, W - 248, 168, 12, "#ffd166", "left", 900);
-  text(ctx, state.lastFeat ? `★ ${state.lastFeat}` : "★ First Shadow awaits", W - 248, 188, 12.5, "#ffe9bd", "left", 700);
-  text(ctx, "FLIGHT LOG", W - 248, 214, 12, "#ffd166", "left", 900);
-  state.log.slice(-5).forEach((line, i) => {
-    text(ctx, line, W - 248, 234 + i * 21, 12, i === 4 ? "#ffffff" : "#b9bce0", "left", 600);
+    W - 248, 138, 12, state.contractDone ? "#7CFC9A" : "#cfd2ff", "left", 700);
+  text(ctx, `FARMSTEADS WOKEN ${state.farmWoken}/18`, W - 248, 160, 12, "#ffd166", "left", 900);
+  for (let i = 0; i < 3; i++) {
+    ctx.save();
+    ctx.fillStyle = state.world.farmsteads[i].woken ? "#ffd166" : "rgba(255,255,255,0.25)";
+    ctx.beginPath(); ctx.arc(W - 54 + i * 19, 160, 5.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  text(ctx, `FEATS ${state.feats.size}/${FEATS.length}`, W - 248, 182, 12, "#ffd166", "left", 900);
+  text(ctx, state.lastFeat ? `★ ${state.lastFeat}` : "★ First Shadow awaits", W - 248, 200, 12.5, "#ffe9bd", "left", 700);
+  text(ctx, "FLIGHT LOG", W - 248, 222, 12, "#ffd166", "left", 900);
+  state.log.slice(-4).forEach((line, i) => {
+    text(ctx, line, W - 248, 240 + i * 19, 11.5, i === 3 ? "#ffffff" : "#b9bce0", "left", 600);
   });
-  text(ctx, `wind ${state.windNow >= 0 ? "→" : "←"} ${Math.abs(state.windNow * 40).toFixed(0)} kt`, W - 248, 342, 12, "#4cc9f0", "left", 800);
+  text(ctx, `wind ${state.windNow >= 0 ? "→" : "←"} ${Math.abs(state.windNow * 40).toFixed(0)} kt`, W - 248, 322, 12, "#4cc9f0", "left", 800);
+  text(ctx, state.torn ? "SHADOW TORN — mend over river" : "shadow whole ✓",
+    W - 248, 342, 12, state.torn ? "#ff8f8f" : "#7CFC9A", "left", 900);
   // Bottom-left bars: throttle, fuel, hull.
   panel(ctx, 12, H - 84, 250, 74);
   bar(ctx, 24, H - 66, 226, 11, p.throttle, "#ffd166", "THROTTLE  R/F", `${Math.round(p.throttle * 100)}%`);
@@ -548,7 +760,8 @@ function drawHUD(ctx, state, W, H) {
   const trackX = W / 2 - trackW / 2;
   panel(ctx, trackX, H - 84, trackW, 74);
   text(ctx, "SHADOW ALIGNMENT", trackX + 24, H - 76, 12, "#ffd166", "left", 900);
-  text(ctx, "◆ shadow   ▲ plane", trackX + trackW - 24, H - 76, 11, "#ffe9bd", "right", 700);
+  text(ctx, state.torn ? "◆◆ TORN shadow   ▲ plane" : "◆ shadow   ▲ plane",
+    trackX + trackW - 24, H - 76, 11, state.torn ? "#ff8f8f" : "#ffe9bd", "right", 800);
   const toTrack = (wx) => trackX + 24 + ((wx + 1.25) / 2.5) * (trackW - 48);
   ctx.save();
   ctx.strokeStyle = "rgba(255,255,255,0.35)";
@@ -578,13 +791,24 @@ function drawHUD(ctx, state, W, H) {
       text(ctx, "plane here", idealX, H - 72, 10, "#ffffff", "center", 700);
     }
   }
-  // Shadow marker (gold diamond) and plane marker (white triangle).
-  const sx = toTrack(state.shadowX);
+  // River marker: where to skim low when the shadow is torn.
+  const riverTrackX = toTrack(riverXAt(p.dist + 300));
   ctx.save();
-  ctx.fillStyle = "#ffd166";
-  ctx.beginPath();
-  ctx.moveTo(sx, H - 64); ctx.lineTo(sx + 9, H - 48); ctx.lineTo(sx, H - 32); ctx.lineTo(sx - 9, H - 48);
-  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "#4cc9f0";
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(riverTrackX, H - 62); ctx.lineTo(riverTrackX, H - 34); ctx.stroke();
+  ctx.restore();
+  text(ctx, "river", riverTrackX, H - 20, 10, "#4cc9f0", "center", 800);
+  // Shadow markers (gold diamonds; two when torn) and plane marker.
+  const frags = state.shadowFrag && state.shadowFrag.length ? state.shadowFrag : [state.shadowX];
+  ctx.save();
+  ctx.fillStyle = state.torn ? "#ff8f8f" : "#ffd166";
+  for (const frag of frags) {
+    const sx = toTrack(frag);
+    ctx.beginPath();
+    ctx.moveTo(sx, H - 64); ctx.lineTo(sx + 9, H - 48); ctx.lineTo(sx, H - 32); ctx.lineTo(sx - 9, H - 48);
+    ctx.closePath(); ctx.fill();
+  }
   const px = toTrack(p.x);
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
@@ -609,10 +833,11 @@ export function drawScene(ctx, state, W, H) {
   drawSky(ctx, state, W, H);
   drawFields(ctx, state, W, H);
   drawScenery(ctx, state, W, H);
+  drawFarmsteads(ctx, state, W, H);
+  drawObstacles(ctx, state, W, H);
   const upcoming = state.world.gates.filter((g) => !g.judged).slice(0, 2);
   const gates = [...upcoming].sort((a, b) => b.dist - a.dist);
   for (const gate of gates) drawGate(ctx, state, W, H, gate);
-  drawObstacles(ctx, state, W, H);
   drawPlaneAndShadow(ctx, state, W, H);
   drawParticles(ctx, state);
   ctx.restore();

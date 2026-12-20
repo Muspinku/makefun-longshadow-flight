@@ -1,6 +1,6 @@
 // Deterministic valley generation: the same seed always lays out the same
 // 36 gates, towers, bird flocks and cloud banks, so a dawn can be learned.
-import { GATES_PER_VALLEY, VALLEYS } from "./config.js";
+import { FARMSTEADS_PER_VALLEY, GATES_PER_VALLEY, VALLEYS } from "./config.js";
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -58,9 +58,26 @@ export function buildValley(valleyIndex, seed = 20261220) {
       s: 0.7 + rng() * 0.9, lit: rng() < 0.6,
     });
   }
-  return { gates, obstacles, scenery, length: dist + 700 };
+  // 3 farmsteads per valley, 18 across the dawn, on their own seed stream
+  // so gate/obstacle layout never shifts when they are tuned. A farmstead
+  // wakes when the shadow (or either torn fragment) sweeps across it.
+  const farmRng = mulberry32(seed + valleyIndex * 104729 + 17);
+  const farmsteads = [];
+  for (let i = 0; i < FARMSTEADS_PER_VALLEY; i++) {
+    farmsteads.push({
+      index: i,
+      dist: Math.floor((dist + 700) * (0.20 + i * 0.30) + (farmRng() * 2 - 1) * 260),
+      x: (farmRng() * 2 - 1) * 0.92,
+      woken: false, phase: farmRng() * Math.PI * 2,
+    });
+  }
+  return { gates, obstacles, scenery, farmsteads, length: dist + 700 };
 }
 
 export function totalGates() {
   return VALLEYS.length * GATES_PER_VALLEY;
+}
+
+export function totalFarmsteads() {
+  return VALLEYS.length * FARMSTEADS_PER_VALLEY;
 }
