@@ -1,0 +1,637 @@
+// Canvas renderer: dawn sky, perspective farmland, the aircraft, its long
+// shadow, gates ahead, and a dense instrument HUD. Everything is drawn from
+// live game state; screenshots are real frames of this code.
+import { AIRFRAMES, FEATS, GATE_TYPES, SUN_STEPS, VALLEYS } from "./config.js";
+
+export function panel(ctx, x, y, w, h, alpha = 0.72) {
+  ctx.save();
+  ctx.fillStyle = `rgba(16,14,38,${alpha})`;
+  ctx.strokeStyle = "rgba(255,209,102,0.55)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function text(ctx, str, x, y, size, color = "#fff7e6", align = "left", weight = 700) {
+  ctx.save();
+  ctx.font = `${weight} ${size}px "Trebuchet MS", Verdana, sans-serif`;
+  ctx.textAlign = align;
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = "rgba(0,0,0,0.65)";
+  ctx.shadowBlur = 3;
+  ctx.fillStyle = color;
+  ctx.fillText(str, x, y);
+  ctx.restore();
+}
+
+export function bar(ctx, x, y, w, h, frac, color, label, value) {
+  ctx.save();
+  ctx.fillStyle = "rgba(255,255,255,0.16)";
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = color;
+  const fw = Math.max(0, Math.min(1, frac)) * w;
+  if (fw > 2) { ctx.beginPath(); ctx.roundRect(x, y, fw, h, h / 2); ctx.fill(); }
+  ctx.restore();
+  text(ctx, label, x, y - 9, 11, "#ffe9bd", "left", 800);
+  text(ctx, value, x + w, y - 9, 11, "#ffffff", "right", 800);
+}
+
+function horizonY(H) { return H * 0.40; }
+
+// Project a world lateral position x (-1.6..1.6) at distance ahead to screen.
+// At distance 0 the mapping matches the plane/shadow mapping exactly, so a
+// shadow that visually sits in a ground ring really is judged inside it.
+export function project(state, W, H, x, distAhead) {
+  const t = 150 / (150 + Math.max(0, distAhead));
+  const camShift = state.plane.x * 0.35 * (1 - t);
+  const sx = W / 2 + (x - camShift) * W * 0.27 * (0.22 + 0.78 * t) / Math.max(0.22, t) * t;
+  const sy = horizonY(H) + (H * 1.04 - horizonY(H)) * Math.pow(t, 1.3);
+  return { x: sx, y: sy, t };
+}
+
+export function altScreenY(alt, H) {
+  return H * 0.80 - ((alt - 40) / 390) * H * 0.38;
+}
+
+export function planeScreen(state, W, H) {
+  const p = state.plane;
+  return {
+    x: W / 2 + p.x * W * 0.27,
+    y: altScreenY(p.alt, H) + Math.sin(state.time * 2.2) * 2.5,
+  };
+}
+
+export function shadowScreen(state, W, H) {
+  return { x: W / 2 + state.shadowX * W * 0.27, y: H * 0.78 };
+}
+
+function drawSky(ctx, state, W, H) {
+  const valley = VALLEYS[state.valleyIndex];
+  const g = ctx.createLinearGradient(0, 0, 0, horizonY(H) * 1.25);
+  g.addColorStop(0, valley.sky[0]);
+  g.addColorStop(0.62, valley.sky[1]);
+  g.addColorStop(1, valley.sky[2]);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, horizonY(H) + 2);
+  // Stars fading as dawn breaks.
+  ctx.save();
+  const starAlpha = Math.max(0, 0.8 - state.sunStep * 0.09);
+  ctx.fillStyle = `rgba(255,255,255,${starAlpha})`;
+  for (let i = 0; i < 70; i++) {
+    const sx = (i * 173.3) % W;
+    const sy = (i * 97.7) % (H * 0.3);
+    ctx.fillRect(sx, sy, 2, 2);
+  }
+  ctx.restore();
+  // The sun: low at first light, climbing its 12 steps toward noon.
+  const climb = state.sunStep / (SUN_STEPS - 1);
+  const sunX = W / 2 - valley.sunDir * W * (0.36 - climb * 0.16);
+  const sunY = horizonY(H) - 8 - climb * H * 0.30;
+  const glow = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, H * 0.55);
+  glow.addColorStop(0, "rgba(255,236,170,0.95)");
+  glow.addColorStop(0.25, "rgba(255,180,92,0.45)");
+  glow.addColorStop(1, "rgba(255,150,80,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, horizonY(H) + 4);
+  ctx.save();
+  ctx.fillStyle = "#fff3c4";
+  ctx.beginPath(); ctx.arc(sunX, sunY, H * 0.045 + climb * 6, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(255,220,150,0.5)";
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + state.time * 0.02;
+    ctx.beginPath();
+    ctx.moveTo(sunX + Math.cos(a) * H * 0.06, sunY + Math.sin(a) * H * 0.06);
+    ctx.lineTo(sunX + Math.cos(a) * H * 0.10, sunY + Math.sin(a) * H * 0.10);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // Layered mountain ridges.
+  for (let layer = 0; layer < 2; layer++) {
+    ctx.save();
+    ctx.fillStyle = valley.mountain;
+    ctx.globalAlpha = layer === 0 ? 0.55 : 0.9;
+    ctx.beginPath();
+    ctx.moveTo(0, horizonY(H));
+    for (let i = 0; i <= 16; i++) {
+      const mx = (i / 16) * W;
+      const peak = Math.abs(Math.sin(i * 2.7 + layer * 5 + state.valleyIndex)) * H * (0.13 - layer * 0.045);
+      ctx.lineTo(mx, horizonY(H) - peak - layer * 4);
+    }
+    ctx.lineTo(W, horizonY(H));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawFields(ctx, state, W, H) {
+  const valley = VALLEYS[state.valleyIndex];
+  const base = ctx.createLinearGradient(0, horizonY(H), 0, H);
+  base.addColorStop(0, valley.field[2]);
+  base.addColorStop(1, valley.field[0]);
+  ctx.fillStyle = base;
+  ctx.fillRect(0, horizonY(H), W, H - horizonY(H));
+  const rowDepth = 170;
+  const scroll = state.plane.dist % rowDepth;
+  const rowBase = Math.floor(state.plane.dist / rowDepth);
+  for (let row = 15; row >= 0; row--) {
+    const d0 = row * rowDepth - scroll;
+    const d1 = d0 + rowDepth;
+    for (let col = -8; col < 8; col++) {
+      const x0 = col * 0.55;
+      const x1 = x0 + 0.55;
+      const a = project(state, W, H, x0, Math.max(0, d0));
+      const b = project(state, W, H, x1, Math.max(0, d0));
+      const c = project(state, W, H, x1, d1);
+      const d = project(state, W, H, x0, d1);
+      ctx.fillStyle = valley.field[Math.abs(rowBase + row + col * 2) % valley.field.length];
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(60,50,20,0.25)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+  // River winding through the valley and a dirt road beside it.
+  for (const [offset, color, width] of [[0.62, valley.river, 15], [-0.78, "#cbb27a", 8]]) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineCap = "round";
+    for (let d = 2200; d > 0; d -= 130) {
+      const wx = offset + Math.sin((d + state.plane.dist) / 620 + offset * 4) * 0.22;
+      const wx2 = offset + Math.sin((d - 130 + state.plane.dist) / 620 + offset * 4) * 0.22;
+      const p1 = project(state, W, H, wx, d);
+      const p2 = project(state, W, H, wx2, Math.max(0, d - 130));
+      ctx.lineWidth = Math.max(1, width * p1.t * 2.2);
+      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (state.showRunway) drawRunway(ctx, state, W, H);
+}
+
+function drawRunway(ctx, state, W, H) {
+  const near = project(state, W, H, 0.95, 60);
+  const far = project(state, W, H, 0.95, 1500);
+  const wNear = W * 0.075;
+  const wFar = W * 0.008;
+  ctx.save();
+  ctx.fillStyle = "#3c4048";
+  ctx.beginPath();
+  ctx.moveTo(near.x - wNear, near.y); ctx.lineTo(near.x + wNear, near.y);
+  ctx.lineTo(far.x + wFar, far.y); ctx.lineTo(far.x - wFar, far.y);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "#ffffff";
+  ctx.setLineDash([14, 12]);
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(near.x, near.y); ctx.lineTo(far.x, far.y); ctx.stroke();
+  ctx.setLineDash([]);
+  for (let i = 0; i < 6; i++) {
+    const t = i / 6;
+    const lx = near.x - wNear + (far.x - wFar - (near.x - wNear)) * t;
+    const rx = near.x + wNear + (far.x + wFar - (near.x + wNear)) * t;
+    const ly = near.y + (far.y - near.y) * t;
+    ctx.fillStyle = "#ffd166";
+    ctx.beginPath(); ctx.arc(lx, ly, 4 - t * 2.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(rx, ly, 4 - t * 2.4, 0, Math.PI * 2); ctx.fill();
+  }
+  text(ctx, "NOONSHADOW STRIP", far.x, far.y - 16, 13, "#ffffff", "center", 800);
+  ctx.restore();
+}
+
+function drawScenery(ctx, state, W, H) {
+  const items = state.world.scenery
+    .map((s) => ({ ...s, rel: s.dist - (state.plane.dist % 9000) }))
+    .filter((s) => s.rel > 30 && s.rel < 2100)
+    .sort((a, b) => b.rel - a.rel);
+  for (const s of items) {
+    const p = project(state, W, H, s.x, s.rel);
+    const size = 34 * p.t * s.s * (H / 480);
+    if (size < 2) continue;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    if (s.kind === "tree") {
+      ctx.fillStyle = "#5a4028";
+      ctx.fillRect(-size * 0.05, -size * 0.5, size * 0.1, size * 0.5);
+      ctx.fillStyle = "#2f6b33";
+      ctx.beginPath(); ctx.arc(0, -size * 0.72, size * 0.42, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#3d8542";
+      ctx.beginPath(); ctx.arc(-size * 0.2, -size * 0.55, size * 0.3, 0, Math.PI * 2); ctx.fill();
+    } else if (s.kind === "hay") {
+      ctx.fillStyle = "#e3c15c";
+      ctx.beginPath(); ctx.ellipse(0, -size * 0.18, size * 0.34, size * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#b8933a"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.ellipse(0, -size * 0.18, size * 0.2, size * 0.13, 0, 0, Math.PI * 2); ctx.stroke();
+    } else {
+      const w = size * (s.kind === "barn" ? 1.1 : 0.8);
+      const h = size * (s.kind === "silo" ? 1.5 : 0.62);
+      ctx.fillStyle = s.kind === "barn" ? "#a63d2f" : s.kind === "silo" ? "#b8bcc4" : "#e8dcc3";
+      ctx.fillRect(-w / 2, -h, w, h);
+      ctx.fillStyle = "#5e3a2e";
+      ctx.beginPath();
+      ctx.moveTo(-w / 2 - 3, -h); ctx.lineTo(0, -h - size * 0.34); ctx.lineTo(w / 2 + 3, -h);
+      ctx.closePath(); ctx.fill();
+      if (s.lit) {
+        ctx.fillStyle = "#ffd166";
+        ctx.fillRect(-w * 0.28, -h * 0.66, Math.max(2, size * 0.13), Math.max(2, size * 0.13));
+        ctx.fillRect(w * 0.12, -h * 0.66, Math.max(2, size * 0.13), Math.max(2, size * 0.13));
+      }
+    }
+    ctx.restore();
+  }
+}
+
+function drawGate(ctx, state, W, H, gate) {
+  const rel = gate.dist - state.plane.dist;
+  if (rel < -60 || rel > 2300) return;
+  const spec = GATE_TYPES[gate.type];
+  const ground = project(state, W, H, gate.x, Math.max(0, rel));
+  const rx = Math.max(5, gate.radius * W * 0.27 * (0.12 + 0.88 * ground.t) * 1.9);
+  const isNext = state.nextGate === gate;
+  const pulse = isNext ? 1 + Math.sin(state.time * 5) * 0.05 : 1;
+  ctx.save();
+  if (gate.judged) ctx.globalAlpha = 0.35;
+  // Light pillar so the gate reads from far away.
+  const pillar = ctx.createLinearGradient(0, ground.y - H * 0.42 * ground.t, 0, ground.y);
+  pillar.addColorStop(0, "rgba(255,255,255,0)");
+  pillar.addColorStop(1, spec.color + "55");
+  ctx.fillStyle = pillar;
+  ctx.fillRect(ground.x - rx * 0.32, ground.y - H * 0.42 * ground.t, rx * 0.64, H * 0.42 * ground.t);
+  if (gate.type !== "air") {
+    ctx.strokeStyle = gate.result === "hit" ? "#7CFC9A" : spec.color;
+    ctx.lineWidth = Math.max(2, 7 * ground.t);
+    ctx.beginPath();
+    ctx.ellipse(ground.x, ground.y, rx * pulse, rx * 0.34 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.75)";
+    ctx.lineWidth = Math.max(1, 2.5 * ground.t);
+    ctx.beginPath();
+    ctx.ellipse(ground.x, ground.y, rx * 0.72 * pulse, rx * 0.24 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (gate.type !== "shadow") {
+    const altY = altScreenY(gate.alt, H);
+    const ringY = horizonY(H) + (altY - horizonY(H)) * ground.t;
+    const rr = rx * 0.82 * pulse;
+    ctx.strokeStyle = gate.result === "hit" ? "#7CFC9A" : spec.color;
+    ctx.lineWidth = Math.max(2, 8 * ground.t);
+    ctx.beginPath(); ctx.arc(ground.x, ringY, rr, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.8)";
+    ctx.lineWidth = Math.max(1, 2.5 * ground.t);
+    ctx.beginPath(); ctx.arc(ground.x, ringY, rr * 0.8, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      const a = state.time * 1.6 + (i * Math.PI) / 2;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(ground.x + Math.cos(a) * rr, ringY + Math.sin(a) * rr, Math.max(1.5, 4 * ground.t), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  if (isNext && rel > 0) {
+    const labelY = gate.type === "shadow" ? ground.y - rx * 0.55 - 14 : ground.y - H * 0.30 * ground.t - 12;
+    panel(ctx, ground.x - 92, labelY - 15, 184, 30, 0.66);
+    text(ctx, `${spec.label} · ${Math.max(0, Math.round(rel))} m`, ground.x, labelY, 14, spec.color, "center", 900);
+  }
+  ctx.restore();
+}
+
+function drawObstacles(ctx, state, W, H) {
+  for (const ob of state.world.obstacles) {
+    const rel = ob.dist - state.plane.dist;
+    if (rel < -40 || rel > 2100) continue;
+    const p = project(state, W, H, ob.x, Math.max(0, rel));
+    const s = p.t * (H / 480);
+    ctx.save();
+    if (ob.kind === "tower") {
+      const th = ob.height * 0.55 * s;
+      ctx.strokeStyle = "#4a3b52";
+      ctx.lineWidth = Math.max(1.5, 5 * s);
+      ctx.beginPath();
+      ctx.moveTo(p.x - 16 * s, p.y); ctx.lineTo(p.x, p.y - th);
+      ctx.lineTo(p.x + 16 * s, p.y);
+      ctx.moveTo(p.x - 11 * s, p.y - th * 0.45); ctx.lineTo(p.x + 11 * s, p.y - th * 0.45);
+      ctx.moveTo(p.x - 6 * s, p.y - th * 0.75); ctx.lineTo(p.x + 6 * s, p.y - th * 0.75);
+      ctx.stroke();
+      const blink = Math.sin(state.time * 4 + ob.phase) > 0;
+      ctx.fillStyle = blink ? "#ff4444" : "#771111";
+      ctx.beginPath(); ctx.arc(p.x, p.y - th - 4 * s, Math.max(2, 5 * s), 0, Math.PI * 2); ctx.fill();
+      if (rel < 700 && rel > 0) text(ctx, "TOWER", p.x, p.y - th - 20 * s, 11, "#ffb3b3", "center", 800);
+    } else if (ob.kind === "birds") {
+      const altY = altScreenY(ob.alt, H);
+      const by = horizonY(H) + (altY - horizonY(H)) * p.t;
+      ctx.strokeStyle = "#2b2440";
+      ctx.lineWidth = Math.max(1.2, 3 * s);
+      for (let i = 0; i < 7; i++) {
+        const bx = p.x + (i - 3) * 26 * s + Math.sin(state.time * 3 + i) * 4 * s;
+        const byy = by + Math.abs(i - 3) * 9 * s + Math.sin(state.time * 6 + i * 1.7) * 3 * s;
+        const flap = Math.sin(state.time * 11 + i * 2.1) * 7 * s;
+        ctx.beginPath();
+        ctx.moveTo(bx - 11 * s, byy - flap);
+        ctx.quadraticCurveTo(bx, byy + 4 * s, bx + 11 * s, byy - flap);
+        ctx.stroke();
+      }
+    } else {
+      const altY = altScreenY(ob.alt, H);
+      const cy = horizonY(H) + (altY - horizonY(H)) * p.t;
+      ctx.fillStyle = "rgba(255,244,230,0.88)";
+      for (let i = 0; i < 5; i++) {
+        ctx.beginPath();
+        ctx.ellipse(p.x + (i - 2) * 42 * s, cy + Math.sin(i * 2.4) * 10 * s,
+          (52 - Math.abs(i - 2) * 9) * s, 20 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "rgba(255,190,140,0.5)";
+      ctx.beginPath();
+      ctx.ellipse(p.x, cy + 14 * s, 86 * s, 13 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+// Rear chase view of the aircraft; also used, flattened and darkened, as its
+// shadow silhouette on the fields below.
+export function drawPlaneShape(ctx, x, y, scale, bank, airframe, shadowMode, alpha) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(bank * (shadowMode ? 0.25 : 0.55));
+  ctx.scale(scale, scale * (shadowMode ? 0.34 : 1));
+  ctx.globalAlpha = alpha;
+  const paint = shadowMode ? "#1d1836" : airframe.paint;
+  const stripe = shadowMode ? "#1d1836" : airframe.stripe;
+  // Main wing.
+  ctx.fillStyle = paint;
+  ctx.beginPath();
+  ctx.moveTo(-96, 6); ctx.lineTo(-30, -8); ctx.lineTo(30, -8); ctx.lineTo(96, 6);
+  ctx.lineTo(88, 16); ctx.lineTo(28, 8); ctx.lineTo(-28, 8); ctx.lineTo(-88, 16);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = stripe;
+  ctx.fillRect(-96, 4, 34, 5);
+  ctx.fillRect(62, 4, 34, 5);
+  // Fuselage.
+  ctx.fillStyle = paint;
+  ctx.beginPath(); ctx.ellipse(0, 2, 17, 42, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = stripe;
+  ctx.beginPath(); ctx.ellipse(0, 16, 17, 7, 0, 0, Math.PI); ctx.fill();
+  // Tailplane and fin.
+  ctx.fillStyle = paint;
+  ctx.beginPath();
+  ctx.moveTo(-40, 38); ctx.lineTo(40, 38); ctx.lineTo(34, 47); ctx.lineTo(-34, 47);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-4, 22); ctx.lineTo(4, 22); ctx.lineTo(6, 48); ctx.lineTo(-6, 48);
+  ctx.closePath(); ctx.fill();
+  if (!shadowMode) {
+    // Canopy with dawn glint.
+    const canopy = ctx.createLinearGradient(-10, -30, 10, 4);
+    canopy.addColorStop(0, "#bfe9ff");
+    canopy.addColorStop(0.5, "#2c5f8a");
+    canopy.addColorStop(1, "#173a5e");
+    ctx.fillStyle = canopy;
+    ctx.beginPath(); ctx.ellipse(0, -12, 10.5, 19, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.75)";
+    ctx.beginPath(); ctx.ellipse(-4, -20, 3.4, 8, -0.3, 0, Math.PI * 2); ctx.fill();
+    // Propeller disc at the nose (top of frame in chase view).
+    ctx.fillStyle = "rgba(240,240,255,0.20)";
+    ctx.beginPath(); ctx.ellipse(0, -42, 34, 7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.45)";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, -42, 34, 7, 0, 0, Math.PI * 2); ctx.stroke();
+    // Navigation lights.
+    ctx.fillStyle = "#ff4444";
+    ctx.beginPath(); ctx.arc(-95, 9, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#44ff88";
+    ctx.beginPath(); ctx.arc(95, 9, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.arc(0, 48, 3.4, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawPlaneAndShadow(ctx, state, W, H) {
+  const airframe = AIRFRAMES[state.airframeIndex];
+  const pp = planeScreen(state, W, H);
+  const sp = shadowScreen(state, W, H);
+  const u = H / 480;
+  // Sun ray from aircraft to shadow: the whole mechanic in one dashed line.
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,224,150,0.75)";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([7, 7]);
+  ctx.beginPath(); ctx.moveTo(pp.x, pp.y + 18 * u); ctx.lineTo(sp.x, sp.y); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  const shadowScale = (1.18 + state.plane.alt / 430) * u;
+  const shadowAlpha = Math.max(0.22, Math.min(0.68, 0.44 * state.sharpness));
+  drawPlaneShape(ctx, sp.x, sp.y, shadowScale, state.plane.bank, airframe, true, shadowAlpha);
+  // Shadow label with a leader tick.
+  panel(ctx, sp.x - 58, sp.y - 40 * u, 116, 22, 0.6);
+  text(ctx, "YOUR SHADOW", sp.x, sp.y - 29 * u, 12, "#ffd166", "center", 900);
+  drawPlaneShape(ctx, pp.x, pp.y, 1.02 * u, state.plane.bank, airframe, false, 1);
+  if (state.plane.flaring) {
+    text(ctx, "FLARE!", pp.x, pp.y - 58 * u, 16, "#7CFC9A", "center", 900);
+  }
+}
+
+function drawParticles(ctx, state) {
+  for (const p of state.particles) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function dial(ctx, x, y, r, frac, label, value, color) {
+  ctx.save();
+  ctx.fillStyle = "rgba(10,10,30,0.85)";
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(255,209,102,0.7)";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  for (let i = 0; i <= 10; i++) {
+    const a = Math.PI * 0.75 + (i / 10) * Math.PI * 1.5;
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x + Math.cos(a) * (r - 5), y + Math.sin(a) * (r - 5));
+    ctx.lineTo(x + Math.cos(a) * (r - 1), y + Math.sin(a) * (r - 1));
+    ctx.stroke();
+  }
+  const na = Math.PI * 0.75 + Math.max(0, Math.min(1, frac)) * Math.PI * 1.5;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + Math.cos(na) * (r - 8), y + Math.sin(na) * (r - 8));
+  ctx.stroke();
+  ctx.fillStyle = "#ffd166";
+  ctx.beginPath(); ctx.arc(x, y, 3.4, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  text(ctx, label, x, y + r * 0.52, 10, "#ffe9bd", "center", 800);
+  text(ctx, value, x, y + r + 11, 13, "#ffffff", "center", 900);
+}
+
+function drawHUD(ctx, state, W, H) {
+  const valley = VALLEYS[state.valleyIndex];
+  const p = state.plane;
+  const u = Math.min(W / 1280, H / 480) || 1;
+  // Top-left: title, valley, gate pips.
+  panel(ctx, 12, 10, 330, 64);
+  text(ctx, "LONGSHADOW", 24, 28, 21, "#ffd166", "left", 900);
+  text(ctx, `Valley ${state.valleyIndex + 1}/6 · ${valley.name}`, 24, 50, 13, "#ffffff", "left", 700);
+  for (let i = 0; i < 6; i++) {
+    const gate = state.world.gates[i];
+    const gx = 252 + i * 15;
+    ctx.save();
+    ctx.fillStyle = gate.result === "hit" ? "#7CFC9A"
+      : gate.result === "half" ? "#ffb35c"
+      : gate.judged ? "#8a86a8" : GATE_TYPES[gate.type].color;
+    ctx.beginPath(); ctx.arc(gx, 28, 5.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  text(ctx, `gates ${state.gatesHit}/36`, 252, 50, 12, "#ffe9bd", "left", 800);
+  // Top-center compass tape: heading always on the HUD.
+  panel(ctx, W / 2 - 170, 10, 340, 46);
+  const hdg = Math.round(p.heading);
+  for (let d = -60; d <= 60; d += 15) {
+    const deg = ((Math.round(hdg / 15) * 15 + d) % 360 + 360) % 360;
+    const x = W / 2 + (deg - hdg > 180 ? deg - hdg - 360 : deg - hdg < -180 ? deg - hdg + 360 : deg - hdg) * 2.6;
+    const label = deg === 0 ? "N" : deg === 90 ? "E" : deg === 180 ? "S" : deg === 270 ? "W" : String(deg);
+    text(ctx, label, x, 26, deg % 90 === 0 ? 15 : 11, deg % 90 === 0 ? "#ffd166" : "#cfd2ff", "center", 800);
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.fillRect(x - 0.75, 38, 1.5, 7);
+    ctx.restore();
+  }
+  text(ctx, `HDG ${String(hdg).padStart(3, "0")}°`, W / 2, 50, 12, "#ffffff", "center", 900);
+  // Top-right: score, combo, dawn clock.
+  panel(ctx, W - 342, 10, 330, 64);
+  text(ctx, `SCORE ${state.score.toLocaleString("en-US")}`, W - 24, 28, 20, "#ffffff", "right", 900);
+  text(ctx, state.combo > 1 ? `COMBO x${state.combo}` : "combo ready", W - 24, 50, 13,
+    state.combo > 1 ? "#ff5d8f" : "#cfd2ff", "right", 800);
+  const dawnMin = Math.max(0, state.dawnLeft);
+  text(ctx, `sun ${Math.min(12, Math.floor(state.sunStep) + 1)}/12 · dawn ${Math.floor(dawnMin / 60)}:${String(Math.floor(dawnMin % 60)).padStart(2, "0")}`,
+    W - 330, 50, 12, "#ffe9bd", "left", 800);
+  // Left instruments: altitude, speed, shadow sharpness dials.
+  panel(ctx, 12, 86, 104, 268);
+  dial(ctx, 64, 132, 36, (p.alt - 40) / 390, "ALT m", `${Math.round(p.alt)}`, "#4cc9f0");
+  dial(ctx, 64, 226, 36, p.speed / 200, "SPD kt", `${Math.round(p.speed)}`, "#ffd166");
+  dial(ctx, 64, 320, 36, Math.min(1, state.sharpness / 1.8), "SHADOW", `${state.sharpness.toFixed(2)}x`, "#ff5d8f");
+  // Right panel: contract, feats, flight log.
+  panel(ctx, W - 262, 86, 250, 268);
+  text(ctx, "CONTRACT", W - 248, 104, 12, "#ffd166", "left", 900);
+  text(ctx, valley.contract, W - 248, 124, 12.5, "#ffffff", "left", 700);
+  text(ctx, `${Math.min(state.contractCount, valley.contractNeed)}/${valley.contractNeed} · ${valley.town} wakes at dawn`,
+    W - 248, 144, 12, state.contractDone ? "#7CFC9A" : "#cfd2ff", "left", 700);
+  text(ctx, `FEATS ${state.feats.size}/${FEATS.length}`, W - 248, 168, 12, "#ffd166", "left", 900);
+  text(ctx, state.lastFeat ? `★ ${state.lastFeat}` : "★ First Shadow awaits", W - 248, 188, 12.5, "#ffe9bd", "left", 700);
+  text(ctx, "FLIGHT LOG", W - 248, 214, 12, "#ffd166", "left", 900);
+  state.log.slice(-5).forEach((line, i) => {
+    text(ctx, line, W - 248, 234 + i * 21, 12, i === 4 ? "#ffffff" : "#b9bce0", "left", 600);
+  });
+  text(ctx, `wind ${state.windNow >= 0 ? "→" : "←"} ${Math.abs(state.windNow * 40).toFixed(0)} kt`, W - 248, 342, 12, "#4cc9f0", "left", 800);
+  // Bottom-left bars: throttle, fuel, hull.
+  panel(ctx, 12, H - 88, 250, 78);
+  bar(ctx, 24, H - 64, 226, 11, p.throttle, "#ffd166", "THROTTLE  R/F", `${Math.round(p.throttle * 100)}%`);
+  bar(ctx, 24, H - 42, 226, 11, state.fuel / state.fuelMax, "#4cc9f0", "FUEL", `${Math.max(0, Math.round(state.fuel))}`);
+  bar(ctx, 24, H - 20, 226, 11, state.hull / state.hullMax, state.hull < 30 ? "#ff4444" : "#7CFC9A",
+    "HULL", `${Math.max(0, Math.round(state.hull))}`);
+  // Bottom-center shadow alignment track: gate vs shadow vs ideal plane spot.
+  const trackW = Math.min(560, W - 560);
+  const trackX = W / 2 - trackW / 2;
+  panel(ctx, trackX, H - 88, trackW, 78);
+  text(ctx, "SHADOW ALIGNMENT", trackX + 24, H - 76, 12, "#ffd166", "left", 900);
+  text(ctx, "◆ shadow   ▲ plane", trackX + trackW - 24, H - 76, 11, "#ffe9bd", "right", 700);
+  const toTrack = (wx) => trackX + 24 + ((wx + 1.25) / 2.5) * (trackW - 48);
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.35)";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(trackX + 24, H - 48); ctx.lineTo(trackX + trackW - 24, H - 48); ctx.stroke();
+  ctx.restore();
+  if (state.nextGate) {
+    const gate = state.nextGate;
+    const spec = GATE_TYPES[gate.type];
+    const gx = toTrack(gate.x);
+    const gw = (gate.radius * state.sharpness / 2.5) * (trackW - 48);
+    ctx.save();
+    ctx.fillStyle = spec.color + "66";
+    ctx.fillRect(gx - gw, H - 62, gw * 2, 28);
+    ctx.strokeStyle = spec.color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(gx - gw, H - 62, gw * 2, 28);
+    ctx.restore();
+    text(ctx, spec.label, gx, H - 20, 11, spec.color, "center", 900);
+    if (gate.type !== "air") {
+      const idealX = toTrack(gate.x - (state.shadowX - p.x));
+      ctx.save();
+      ctx.strokeStyle = "#ffffff";
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(idealX, H - 66); ctx.lineTo(idealX, H - 32); ctx.stroke();
+      ctx.restore();
+      text(ctx, "plane here", idealX, H - 72, 10, "#ffffff", "center", 700);
+    }
+  }
+  // Shadow marker (gold diamond) and plane marker (white triangle).
+  const sx = toTrack(state.shadowX);
+  ctx.save();
+  ctx.fillStyle = "#ffd166";
+  ctx.beginPath();
+  ctx.moveTo(sx, H - 64); ctx.lineTo(sx + 9, H - 48); ctx.lineTo(sx, H - 32); ctx.lineTo(sx - 9, H - 48);
+  ctx.closePath(); ctx.fill();
+  const px = toTrack(p.x);
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.moveTo(px, H - 66); ctx.lineTo(px + 8, H - 52); ctx.lineTo(px - 8, H - 52);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // Bottom-right controls.
+  panel(ctx, W - 262, H - 88, 250, 78);
+  text(ctx, "A/D bank · W/S climb/dive", W - 248, H - 72, 12.5, "#ffffff", "left", 700);
+  text(ctx, "R/F throttle · SPACE flare", W - 248, H - 52, 12.5, "#ffffff", "left", 700);
+  text(ctx, "mouse drag steers · P pause", W - 248, H - 32, 12.5, "#cfd2ff", "left", 700);
+  text(ctx, state.flareCooldown > 0 ? `flare in ${state.flareCooldown.toFixed(0)}s` : "flare READY",
+    W - 248, H - 14, 12, state.flareCooldown > 0 ? "#8a86a8" : "#7CFC9A", "left", 800);
+  void u;
+}
+
+export function drawScene(ctx, state, W, H) {
+  ctx.save();
+  if (state.shake > 0) {
+    ctx.translate((Math.random() - 0.5) * state.shake * 14, (Math.random() - 0.5) * state.shake * 10);
+  }
+  drawSky(ctx, state, W, H);
+  drawFields(ctx, state, W, H);
+  drawScenery(ctx, state, W, H);
+  const upcoming = state.world.gates.filter((g) => !g.judged).slice(0, 2);
+  const gates = [...upcoming].sort((a, b) => b.dist - a.dist);
+  for (const gate of gates) drawGate(ctx, state, W, H, gate);
+  drawObstacles(ctx, state, W, H);
+  drawPlaneAndShadow(ctx, state, W, H);
+  drawParticles(ctx, state);
+  ctx.restore();
+  if (state.inCloud) {
+    ctx.save();
+    ctx.fillStyle = "rgba(255,246,235,0.34)";
+    ctx.fillRect(0, 0, W, H);
+    text(ctx, "IN CLOUD — YOUR SHADOW IS FADING", W / 2, H * 0.2, 20, "#ffffff", "center", 900);
+    ctx.restore();
+  }
+  if (state.mode === "play") drawHUD(ctx, state, W, H);
+  if (state.mode === "play" && state.banner && state.bannerT > 0) {
+    panel(ctx, W / 2 - 300, H * 0.16, 600, 58, 0.78);
+    text(ctx, state.banner, W / 2, H * 0.16 + 29, 24, "#ffd166", "center", 900);
+  }
+  // Vignette.
+  const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, W * 0.72);
+  v.addColorStop(0, "rgba(0,0,0,0)");
+  v.addColorStop(1, "rgba(10,6,30,0.42)");
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, W, H);
+}
