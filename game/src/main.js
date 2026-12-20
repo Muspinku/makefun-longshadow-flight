@@ -87,6 +87,7 @@ function startValley(index, keepScore) {
     state.hullMax = frame.hull; state.hull = frame.hull;
     state.fuelMax = frame.fuel; state.fuel = frame.fuel;
     state.lensBonus = 0;
+    state.flareRecharge = 9;
     state.plane.rudderBonus = 1; state.plane.engineBonus = 1;
   }
   log(`— ${VALLEYS[index].name} · ${VALLEYS[index].town}`);
@@ -154,9 +155,10 @@ function judgeCrossedGate(gate) {
     const valleyFeats = ["Farm Waker", "River Threader", "Furrow Runner", "Cinder Clearer", "Bell Ringer", "Noonshadow"];
     if (state.valleyGatesHit >= 4) awardFeat(valleyFeats[state.valleyIndex]);
     if (gate.type === VALLEYS[state.valleyIndex].contractKind
-      || (gate.type === "twin" && VALLEYS[state.valleyIndex].contractKind === "shadow")) {
+      || (gate.type === "twin" && VALLEYS[state.valleyIndex].contractKind !== "twin")) {
       state.contractCount += 1;
-      if (!state.contractDone && state.contractCount >= VALLEYS[state.valleyIndex].contractNeed) {
+      if (!state.contractDone && state.contractCount >= VALLEYS[state.valleyIndex].contractNeed
+        && !(VALLEYS[state.valleyIndex].noDamage && state.valleyDamage)) {
         state.contractDone = true;
         state.score += 300;
         log(`contract complete +300 · ${VALLEYS[state.valleyIndex].town} wakes`);
@@ -292,6 +294,7 @@ function update(dt) {
   state.fuel -= (0.30 + state.plane.throttle * 0.34) * dt;
   state.dawnLeft -= dt;
   checkObstacles(prevDist);
+  if (state.mode !== "play") return;
   updateDerived(dt);
   for (const gate of state.world.gates) {
     if (!gate.judged && prevDist < gate.dist && state.plane.dist >= gate.dist) {
@@ -373,7 +376,18 @@ window.addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase())
 canvas.addEventListener("pointerdown", (event) => {
   audio.start();
   pointer = { x: event.clientX * (canvas.width / window.innerWidth), y: event.clientY * (canvas.height / window.innerHeight) };
-  if (state.mode === "title") startGame();
+  const W = canvas.width;
+  const H = canvas.height;
+  const cardIndex = Math.floor((pointer.x - (W / 2 - 430 * (W / 1280))) / (292 * (W / 1280)));
+  if (state.mode === "title") {
+    if (pointer.y > H - 200 * (H / 480) && pointer.y < H - 64 * (H / 480) && cardIndex >= 0 && cardIndex < 3) {
+      state.airframeIndex = cardIndex;
+    } else startGame();
+  } else if (state.mode === "upgrade") {
+    if (cardIndex >= 0 && cardIndex < 3) applyUpgrade(state.upgradeChoices[cardIndex]);
+  } else if (state.mode === "won" || state.mode === "lost") {
+    startGame();
+  }
 });
 canvas.addEventListener("pointermove", (event) => {
   if (pointer) pointer = { x: event.clientX * (canvas.width / window.innerWidth), y: event.clientY * (canvas.height / window.innerHeight) };
@@ -395,7 +409,7 @@ function composeShot(name) {
     const twin = state.world.gates[2];
     state.world.gates[0].judged = true; state.world.gates[0].result = "hit";
     state.world.gates[1].judged = true; state.world.gates[1].result = "hit";
-    state.plane.dist = twin.dist - 430;
+    state.plane.dist = twin.dist - 300;
     state.plane.x = -0.24;
     state.plane.alt = twin.alt + 14;
     state.windNow = 0.11;
@@ -410,7 +424,29 @@ function composeShot(name) {
       "AIR RING landed +146 (combo x4)", "★ feat: Twin Threader", "twin gate ahead — plane AND shadow"];
     banner("TWIN GATE — PLANE AND SHADOW!", 99);
     updateDerived(0);
-    burst(twin.x, 430, "#ff5d8f", 18);
+    burst(twin.x, 300, "#ff5d8f", 18);
+  } else if (name === "noon") {
+    startValley(5, false);
+    state.mode = "play";
+    state.time = 11.2;
+    const twin = state.world.gates[3];
+    state.world.gates.forEach((g, i) => { if (i < 3) { g.judged = true; g.result = "hit"; } });
+    state.plane.dist = twin.dist - 380;
+    state.plane.x = -0.08;
+    state.plane.alt = twin.alt + 12;
+    state.plane.speed = 152; state.plane.heading = 88; state.plane.bank = 0.3;
+    state.plane.throttle = 0.82;
+    state.windNow = -0.21;
+    state.score = 4710; state.combo = 6; state.bestCombo = 8;
+    state.gatesHit = 27; state.twinHit = 7; state.contractCount = 3;
+    state.hull = 64; state.fuel = 38; state.dawnLeft = 41;
+    state.feats = new Set(FEATS.slice(0, 14));
+    state.lastFeat = "Bell Ringer";
+    state.log = ["— Noonshadow Vale · Noonshadow", "TWIN GATE landed +312 (combo x6)",
+      "★ feat: Bell Ringer", "runway in sight — shadow almost gone"];
+    banner("NOONSHADOW — THE SHADOW IS ALMOST GONE!", 99);
+    updateDerived(0);
+    burst(twin.x, 380, "#ffd166", 18);
   } else if (name === "upgrade") {
     startValley(0, false);
     state.mode = "upgrade";

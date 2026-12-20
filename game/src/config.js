@@ -53,7 +53,7 @@ export const VALLEYS = [
   },
   {
     name: "Bellweather Downs", sunDir: -1, wind: 0.19, gateRadius: 0.15,
-    contract: "Ring both twin gates, no hull damage", contractNeed: 2, contractKind: "twin",
+    contract: "Ring both twin gates, no hull damage", contractNeed: 2, contractKind: "twin", noDamage: true,
     sky: ["#514a94", "#e8894f", "#ffe39a"], field: ["#8fae46", "#d3bd52", "#759c44", "#f0d058"],
     mountain: "#65579a", river: "#6fd8ec", town: "Bellweather",
   },

@@ -65,7 +65,7 @@ export function planeScreen(state, W, H) {
 }
 
 export function shadowScreen(state, W, H) {
-  return { x: W / 2 + state.shadowX * W * 0.27, y: H * 0.78 };
+  return { x: W / 2 + state.shadowX * W * 0.27, y: H * 0.755 };
 }
 
 function drawSky(ctx, state, W, H) {
@@ -538,15 +538,15 @@ function drawHUD(ctx, state, W, H) {
   });
   text(ctx, `wind ${state.windNow >= 0 ? "→" : "←"} ${Math.abs(state.windNow * 40).toFixed(0)} kt`, W - 248, 342, 12, "#4cc9f0", "left", 800);
   // Bottom-left bars: throttle, fuel, hull.
-  panel(ctx, 12, H - 88, 250, 78);
-  bar(ctx, 24, H - 64, 226, 11, p.throttle, "#ffd166", "THROTTLE  R/F", `${Math.round(p.throttle * 100)}%`);
-  bar(ctx, 24, H - 42, 226, 11, state.fuel / state.fuelMax, "#4cc9f0", "FUEL", `${Math.max(0, Math.round(state.fuel))}`);
-  bar(ctx, 24, H - 20, 226, 11, state.hull / state.hullMax, state.hull < 30 ? "#ff4444" : "#7CFC9A",
+  panel(ctx, 12, H - 84, 250, 74);
+  bar(ctx, 24, H - 66, 226, 11, p.throttle, "#ffd166", "THROTTLE  R/F", `${Math.round(p.throttle * 100)}%`);
+  bar(ctx, 24, H - 44, 226, 11, state.fuel / state.fuelMax, "#4cc9f0", "FUEL", `${Math.max(0, Math.round(state.fuel))}`);
+  bar(ctx, 24, H - 22, 226, 11, state.hull / state.hullMax, state.hull < 30 ? "#ff4444" : "#7CFC9A",
     "HULL", `${Math.max(0, Math.round(state.hull))}`);
   // Bottom-center shadow alignment track: gate vs shadow vs ideal plane spot.
   const trackW = Math.min(560, W - 560);
   const trackX = W / 2 - trackW / 2;
-  panel(ctx, trackX, H - 88, trackW, 78);
+  panel(ctx, trackX, H - 84, trackW, 74);
   text(ctx, "SHADOW ALIGNMENT", trackX + 24, H - 76, 12, "#ffd166", "left", 900);
   text(ctx, "◆ shadow   ▲ plane", trackX + trackW - 24, H - 76, 11, "#ffe9bd", "right", 700);
   const toTrack = (wx) => trackX + 24 + ((wx + 1.25) / 2.5) * (trackW - 48);
@@ -592,12 +592,12 @@ function drawHUD(ctx, state, W, H) {
   ctx.closePath(); ctx.fill();
   ctx.restore();
   // Bottom-right controls.
-  panel(ctx, W - 262, H - 88, 250, 78);
-  text(ctx, "A/D bank · W/S climb/dive", W - 248, H - 72, 12.5, "#ffffff", "left", 700);
+  panel(ctx, W - 262, H - 84, 250, 74);
+  text(ctx, "A/D bank · W/S climb/dive", W - 248, H - 70, 12.5, "#ffffff", "left", 700);
   text(ctx, "R/F throttle · SPACE flare", W - 248, H - 52, 12.5, "#ffffff", "left", 700);
-  text(ctx, "mouse drag steers · P pause", W - 248, H - 32, 12.5, "#cfd2ff", "left", 700);
+  text(ctx, "mouse drag steers · P pause", W - 248, H - 34, 12.5, "#cfd2ff", "left", 700);
   text(ctx, state.flareCooldown > 0 ? `flare in ${state.flareCooldown.toFixed(0)}s` : "flare READY",
-    W - 248, H - 14, 12, state.flareCooldown > 0 ? "#8a86a8" : "#7CFC9A", "left", 800);
+    W - 248, H - 18, 12, state.flareCooldown > 0 ? "#8a86a8" : "#7CFC9A", "left", 800);
   void u;
 }
 
@@ -626,7 +626,11 @@ export function drawScene(ctx, state, W, H) {
   if (state.mode === "play") drawHUD(ctx, state, W, H);
   if (state.mode === "play" && state.banner && state.bannerT > 0) {
     panel(ctx, W / 2 - 300, H * 0.16, 600, 58, 0.78);
-    text(ctx, state.banner, W / 2, H * 0.16 + 29, 24, "#ffd166", "center", 900);
+    ctx.save();
+    ctx.font = `900 24px "Trebuchet MS", Verdana, sans-serif`;
+    const bannerSize = Math.min(24, (560 / Math.max(1, ctx.measureText(state.banner).width)) * 24);
+    ctx.restore();
+    text(ctx, state.banner, W / 2, H * 0.16 + 29, bannerSize, "#ffd166", "center", 900);
   }
   // Vignette.
   const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, W * 0.72);
