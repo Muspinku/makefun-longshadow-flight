@@ -7,8 +7,9 @@
 // mist to mend, and farmsteads wake when the shadow sweeps across them.
 import { AIRFRAMES, FEATS, SUN_STEPS, VALLEYS } from "../game/src/config.js";
 import {
-  canMendOverRiver, gustAt, judgeGate, kiteShadeX, lanternBonus, lanternChainStep,
-  riverXAt, shadeChargeStep,
+  canMendOverRiver, farmKey, freshMemory, gustAt, judgeGate, kiteShadeX, lanternBonus,
+  lanternChainStep, memoryStep, rememberedInValley, riverXAt, scarProfile, shadeChargeStep,
+  storyLine,
   shadeLock, shadowFragments, shadowLateral, shadowOffset, shadowSharpness,
   handlingProfile, stepFlight, tornSpread,
 } from "../game/src/physics.js";
@@ -210,7 +211,7 @@ console.log("plane-aim policy: ", JSON.stringify(planeAim), "/ 36 gates");
 console.log("lazy policy:      ", JSON.stringify(lazy), "/ 36 gates");
 console.log("torn scenario:    ", JSON.stringify(scenario));
 console.log("shade scenario:   ", JSON.stringify(shade));
-if (totalGates() !== 36 || totalFarmsteads() !== 18 || totalKites() !== 12 || FEATS.length !== 28) {
+if (totalGates() !== 36 || totalFarmsteads() !== 18 || totalKites() !== 12 || FEATS.length !== 29) {
   console.error("FAIL: title numbers must match the content tables");
   process.exit(1);
 }
@@ -351,4 +352,44 @@ if (dawnRuns !== 1296) {
 console.log(`dawn runs: ${dawnRuns} flown+judged (36 gates x 12 sun x 3 airframes), hits ${dawnHits} (${(100 * dawnHits / dawnRuns).toFixed(1)}%)`);
 console.log(`handling: LONG precision ${longP.precisionMul.toFixed(2)}x agility ${longP.agilityMul.toFixed(2)}x wild ${longP.wildness.toFixed(2)}x | TORN/SHORT precision ${shortP.precisionMul.toFixed(2)}x agility ${shortP.agilityMul.toFixed(2)}x wild ${shortP.wildness.toFixed(2)}x`);
 console.log(`shadow gates ${shadowHits}/${shadowRuns} hit across all sun angles; roll response wild ${wildX.toFixed(3)} vs heavy ${heavyX.toFixed(3)}`);
-console.log("PASS: shadow aiming wins, gates reachable, hull survives, torn shadow + farmstead wakes, kite shade, handling trade-off (long=precise/heavy, short/torn=agile/wild), lantern chain (+6%/link gate width, breaks on miss/tear), 1,296 dawn runs flown+judged");
+// ---- V7: dawn memory + emergent story -------------------------------------
+// Run 1 wakes 3 farmsteads in valley 0 and tears twice, mends once.
+// Run 2 must inherit: those 3 lanterns still lit (chain seeded x3, first
+// gate +18%), one net scar changing handling, and a different story line.
+let mem = freshMemory();
+for (let f = 0; f < 3; f++) mem = memoryStep(mem, "wake", farmKey(0, f));
+mem = memoryStep(mem, "wake", farmKey(0, 0)); // duplicate wake never double-counts
+mem = memoryStep(mem, "tear");
+mem = memoryStep(mem, "tear");
+mem = memoryStep(mem, "mend");
+const story1 = storyLine({ dawn: 1, farmWoken: 3, remembered: 0, tornCount: 2, mendCount: 1,
+  gatesHit: 9, lanternBest: 3, scars: mem.scars, lastWakeTown: "Emberwick", lastTearTown: "Millrace" });
+mem = memoryStep(mem, "dawn", null, story1);
+if (mem.lit.length !== 3 || mem.scars !== 1 || mem.dawns !== 1 || mem.lastStory !== story1) {
+  console.error("FAIL: dawn memory must persist lit lanterns, net scar, dawn count, story"); process.exit(1);
+}
+if (rememberedInValley(mem, 0) !== 3 || rememberedInValley(mem, 1) !== 0) {
+  console.error("FAIL: remembered lanterns must seed only their own valley"); process.exit(1);
+}
+const seededChain = Math.min(3, rememberedInValley(mem, 0));
+if (Math.abs(lanternBonus(seededChain).gateMul - 1.18) > 1e-9) {
+  console.error("FAIL: still-lit lanterns must widen next dawn's first gate +18%"); process.exit(1);
+}
+const cleanH = handlingProfile({ x: 0, alt: 300, weight: 0, wild: 0, torn: false, lanternChain: 0, scars: 0 }, 3);
+const scarredH = handlingProfile({ x: 0, alt: 300, weight: 0, wild: 0, torn: false, lanternChain: 0, scars: mem.scars }, 3);
+if (!(scarredH.agilityMul > cleanH.agilityMul && scarredH.precisionMul < cleanH.precisionMul
+  && scarredH.wildness > cleanH.wildness && scarProfile(9).scars === 5)) {
+  console.error("FAIL: shadow scar must change next-dawn handling (looser/wilder/less precise)"); process.exit(1);
+}
+const healed = memoryStep(mem, "mend");
+if (healed.scars !== 0) { console.error("FAIL: a mend must heal one scar"); process.exit(1); }
+const story2 = storyLine({ dawn: 2, farmWoken: 5, remembered: mem.lit.length, tornCount: 0,
+  mendCount: 0, gatesHit: 14, lanternBest: 3, scars: mem.scars, lastWakeTown: "Furrowgate", won: false });
+if (story1 === story2 || !story1.includes("Emberwick") || !story1.includes("Millrace")
+  || !story2.includes("3 lanterns still burned") || !story2.includes("10 houses still waiting")) {
+  console.error(`FAIL: emergent story must differ per run and name its events\n  ${story1}\n  ${story2}`); process.exit(1);
+}
+console.log(`dawn memory: run1 lit 3 + scar x${mem.scars} -> run2 chain seeded x${seededChain} (gate x${lanternBonus(seededChain).gateMul.toFixed(2)}), scar handling agility ${cleanH.agilityMul.toFixed(3)}->${scarredH.agilityMul.toFixed(3)} precision ${cleanH.precisionMul.toFixed(3)}->${scarredH.precisionMul.toFixed(3)}`);
+console.log(`story run1: ${story1}`);
+console.log(`story run2: ${story2}`);
+console.log("PASS: shadow aiming wins, gates reachable, hull survives, torn shadow + farmstead wakes, kite shade, handling trade-off (long=precise/heavy, short/torn=agile/wild), lantern chain (+6%/link gate width, breaks on miss/tear), dawn memory (lanterns still lit + shadow scars persist, mend heals), emergent story per run, 1,296 dawn runs flown+judged");

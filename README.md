@@ -1,4 +1,4 @@
-# LONGSHADOW — eighteen farmsteads wait for your shadow before noon takes it, and every one you wake lights a lantern chain that widens the next gate · 36 gates × 12 suns × 3 airframes = 1,296 dawn runs · 18 farmsteads · 28 feats
+# LONGSHADOW — eighteen farmsteads wait for your shadow before noon takes it, and the lanterns you light stay lit next dawn while every tear scars how she flies · 36 gates × 12 suns × 3 airframes = 1,296 dawn runs · 18 farmsteads · 29 feats
 
 [![make.fun](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/Muspinku/makefun-longshadow-flight/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
@@ -48,10 +48,27 @@ the next twin gate flown whole: the kites are a route, not decoration.
 - **18 farmsteads to wake** — 3 per valley, woken by your shadow crossing them
 - **3 airframes** — Kestrel (balanced), Albatross (slow, razor shadow), Dart (fast, blurry)
 - **12 sun angles** — the aim point moves all game long
-- **28 feats**, per-valley contracts, refit choices between valleys
+- **29 feats**, per-valley contracts, refit choices between valleys
 - **Lantern chains** — woken farmsteads light your way: +6% gate width per link, broken by a miss or a tear
+- **Dawn memory** — lanterns you light stay lit next dawn and seed that valley's chain; every tear scars her handling (looser, wilder, less precise), every mend heals one scar
+- **Emergent story** — each dawn writes one sentence from what actually happened: who woke, where she tore, what still burned, who noon left waiting
 - Torn-shadow handling, towers, bird flocks, cloud banks, gusts, fuel, hull, dawn clock
 - Procedural WebAudio engine/wind/chimes; no assets, no network
+
+## Dawn memory + emergent story (v7)
+
+Consequences outlive one run. A farmstead you wake keeps its lantern lit
+into every later dawn: return to that valley and its windows are already
+burning, the lantern arc is already strung, and the chain starts seeded —
+yesterday's kindness literally widens today's first gate (+6% per still-lit
+lantern, max +18%). Every shadow tear leaves a scar (max x5) that makes her
+looser, wilder and less precise on the next dawn; every mend heals one scar
+back. The HUD counts the dawn, the still-lit lanterns and the scars, and a
+live story strip writes the sentence this run is earning — dawn number,
+lanterns still burning, farmsteads woken and the last town, tears and where
+they happened, gates threaded, and how many houses noon found still waiting.
+Fly the same dawn differently and the story, the scars and the lit valleys
+you inherit tomorrow are all different.
 
 ## Play
 

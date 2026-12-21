@@ -2,9 +2,9 @@
 // State machine, input and the dawn itself: 6 valleys, 36 gates, one sunrise.
 import { AIRFRAMES, FEATS, GATE_TYPES, SUN_STEPS, VALLEYS } from "./config.js";
 import {
-  canMendOverRiver, gustAt, handlingProfile, judgeGate, kiteShadeX, lanternBonus,
-  lanternChainStep, shadeChargeStep,
-  shadeLock, shadowFragments, shadowLateral, shadowSharpness, stepFlight,
+  canMendOverRiver, farmKey, freshMemory, gustAt, handlingProfile, judgeGate, kiteShadeX,
+  lanternBonus, lanternChainStep, memoryStep, rememberedInValley, shadeChargeStep,
+  shadeLock, shadowFragments, shadowLateral, shadowSharpness, stepFlight, storyLine,
 } from "./physics.js";
 import { buildValley } from "./world.js";
 import { drawScene, project } from "./render.js";
@@ -34,13 +34,44 @@ const state = {
   shadowFrag: [0], farmWoken: 0, valleyFarmWoken: 0,
   lanternChain: 0, lanternBest: 0, lanternLit: 0,
   inShade: false, shadeCharge: 0, shadeLocks: 0, shadeMends: 0,
+  memory: loadMemory(), dawnNumber: 1, rememberedLit: 0,
+  lastWakeTown: "", lastTearTown: "", story: "",
 };
+
+// DAWN MEMORY (v7): lanterns lit and shadow scars persist between dawns
+// (and between sessions), so every run starts inside the consequences of
+// the last one. Guarded storage: a blocked localStorage just means the
+// valley forgets, never that the game breaks.
+const MEMORY_KEY = "longshadow-dawn-memory-v7";
+function loadMemory() {
+  try {
+    const raw = localStorage.getItem("longshadow-dawn-memory-v7");
+    if (!raw) return freshMemory();
+    const m = memoryStep(JSON.parse(raw), "noop");
+    m.dawns = Math.max(0, Math.floor(JSON.parse(raw).dawns || 0));
+    m.bestChain = Math.max(0, Math.floor(JSON.parse(raw).bestChain || 0));
+    m.lastStory = String(JSON.parse(raw).lastStory || "").slice(0, 320);
+    return m;
+  } catch { return freshMemory(); }
+}
+function saveMemory() {
+  try { localStorage.setItem(MEMORY_KEY, JSON.stringify(state.memory)); } catch { /* valley forgets */ }
+}
+function runStory(won = false) {
+  return storyLine({
+    dawn: state.dawnNumber, farmWoken: state.farmWoken,
+    remembered: state.rememberedLit, tornCount: state.tornCount,
+    mendCount: state.mendCount, gatesHit: state.gatesHit,
+    lanternBest: state.lanternBest, scars: state.memory.scars,
+    lastWakeTown: state.lastWakeTown, lastTearTown: state.lastTearTown, won,
+  });
+}
 
 function freshPlane() {
   return {
     x: 0, alt: 240, speed: 118, heading: 82, bank: 0, pitchVis: 0,
     throttle: 0.62, dist: 0, flaring: false, rudderBonus: 1, engineBonus: 1,
-    torn: false, tornSide: 1, lanternChain: 0,
+    torn: false, tornSide: 1, lanternChain: 0, scars: 0,
   };
 }
 
@@ -86,8 +117,21 @@ function startValley(index, keepScore) {
   state.torn = false; // the refit crew stitches the shadow between valleys
   state.tearCooldown = 0;
   state.valleyFarmWoken = 0;
-  state.lanternChain = lanternChainStep(state.lanternChain, "valley");
-  state.plane.lanternChain = 0;
+  // Dawn memory: farmsteads lit on earlier dawns are still lit when she
+  // returns — windows burning, lantern arc strung, chain already seeded.
+  // They pay no points twice; what they give is a wider first gate.
+  for (const farm of state.world.farmsteads) {
+    if (state.memory.lit.includes(farmKey(index, farm.index))) {
+      farm.woken = true;
+      farm.remembered = true;
+    }
+  }
+  state.lanternChain = Math.min(3, rememberedInValley(state.memory, index));
+  state.plane.lanternChain = state.lanternChain;
+  state.plane.scars = state.memory.scars;
+  if (state.lanternChain > 0) {
+    log(`${state.lanternChain} lantern${state.lanternChain === 1 ? "" : "s"} still lit in ${VALLEYS[index].town} — chain x${state.lanternChain} before you even arrive`);
+  }
   state.dawnLeft = 90;
   state.valleyDamage = false;
   state.valleyGatesHit = 0;
@@ -106,6 +150,11 @@ function startValley(index, keepScore) {
     state.lensBonus = 0;
     state.flareRecharge = 9;
     state.plane.rudderBonus = 1; state.plane.engineBonus = 1;
+    // Snapshot the memory this dawn inherits, before she changes it.
+    state.dawnNumber = state.memory.dawns + 1;
+    state.rememberedLit = state.memory.lit.length;
+    state.lastWakeTown = ""; state.lastTearTown = ""; state.story = "";
+    state.lanternBest = Math.max(state.lanternBest, state.lanternChain);
   }
   log(`— ${VALLEYS[index].name} · ${VALLEYS[index].town}`);
   log(VALLEYS[index].contract);
@@ -121,11 +170,23 @@ function startGame() {
   awardFeat("First Shadow"); // the first shadow is cast at takeoff; gates earn the rest
   state.feats.delete("First Shadow");
   state.lastFeat = null;
+  if (state.rememberedLit > 0) {
+    awardFeat("Still Lit");
+    banner(`DAWN #${state.dawnNumber} — ${state.rememberedLit}/18 LANTERNS STILL LIT FOR HER`, 3.2);
+    log(`dawn #${state.dawnNumber}: ${state.rememberedLit}/18 lanterns still lit${state.memory.scars ? ` · shadow scar x${state.memory.scars}` : ""}`);
+  }
 }
 
 function endGame(won, reason) {
+  if (state.mode === "won" || state.mode === "lost") return;
   state.mode = won ? "won" : "lost";
   state.endReason = reason;
+  // The dawn writes itself into memory: tomorrow starts from here.
+  state.story = runStory(won);
+  state.memory = memoryStep(state.memory, "chain", null, state.lanternBest);
+  state.memory = memoryStep(state.memory, "dawn", null, state.story);
+  saveMemory();
+  log(state.story);
   if (won) {
     awardFeat("Full Dawn");
     awardFeat("Noonshadow");
@@ -168,13 +229,17 @@ function tearShadow(cause) {
   state.plane.torn = true;
   state.plane.tornSide = state.tornSide;
   state.tornCount += 1;
+  state.lastTearTown = VALLEYS[state.valleyIndex].town;
+  state.memory = memoryStep(state.memory, "tear"); // the scar outlives this dawn
+  state.plane.scars = state.memory.scars;
+  saveMemory();
   state.plane.wild = Math.min(6, (state.plane.wild || 0) + 1);
   awardFeat("Torn Shadow");
   state.shake = Math.max(state.shake, 0.7);
   if (state.lanternChain > 0) log("the lantern chain goes dark — torn shadow, broken promise");
   state.lanternChain = lanternChainStep(state.lanternChain, "tear");
   state.plane.lanternChain = 0;
-  log(`shadow TORN by ${cause} — pulls ${state.tornSide > 0 ? "east" : "west"}`);
+  log(`shadow TORN by ${cause} — pulls ${state.tornSide > 0 ? "east" : "west"} · scar x${state.memory.scars} she carries into tomorrow`);
   banner("SHADOW TORN — WILD! mend it over the river", 2.8);
   audio.thud();
   updateDerived(0);
@@ -185,6 +250,9 @@ function mendShadow(cause) {
   state.torn = false;
   state.plane.torn = false;
   state.mendCount += 1;
+  state.memory = memoryStep(state.memory, "mend"); // stitching heals one scar
+  state.plane.scars = state.memory.scars;
+  saveMemory();
   state.plane.wild = Math.max(0, (state.plane.wild || 0) - 1);
   state.plane.weight = Math.min(8, (state.plane.weight || 0) + 0.5);
   state.tearCooldown = 4; // river mist clings a while; no instant re-tear
@@ -208,6 +276,9 @@ function checkFarmsteads() {
     if (!swept) continue;
     farm.woken = true;
     state.farmWoken += 1;
+    state.lastWakeTown = VALLEYS[state.valleyIndex].town;
+    state.memory = memoryStep(state.memory, "wake", farmKey(state.valleyIndex, farm.index));
+    saveMemory(); // this lantern stays lit next dawn
     // They were waiting for this shadow before noon: now they light a
     // lantern for her, and it links toward the next gate.
     state.lanternChain = lanternChainStep(state.lanternChain, "wake");
@@ -223,7 +294,7 @@ function checkFarmsteads() {
       completeContractIfReady();
     }
     log(`farmstead woken +75 · ${state.farmWoken}/18 · ${lanternBonus(state.lanternChain).label.toLowerCase()}`);
-    banner(`THEY LIT A LANTERN FOR YOU — CHAIN x${state.lanternChain}, NEXT GATE +${state.lanternChain * 6}%`, 2.2);
+    banner(`THEY LIT A LANTERN FOR YOU — CHAIN x${state.lanternChain}, NEXT GATE +${state.lanternChain * 6}%, STILL LIT TOMORROW`, 2.2);
     burst(farm.x, Math.max(0, rel), "#ffd166", 22);
     audio.gateHit(false);
   }
@@ -442,7 +513,7 @@ function update(dt) {
     }
   }
   if (state.fuel <= 0) return endGame(false, "Out of fuel at first light. Glide to the furrows and walk home.");
-  if (state.dawnLeft <= 0) return endGame(false, `Noon took the shadow. ${18 - state.farmWoken} farmsteads are still waiting in the dark.`);
+  if (state.dawnLeft <= 0) return endGame(false, `Noon took the shadow. ${Math.max(0, 18 - state.farmWoken - state.rememberedLit)} farmsteads are still waiting in the dark.`);
   if (state.plane.dist >= state.world.length) {
     state.valleysDone = state.valleyIndex + 1;
     if (!state.valleyDamage) awardFeat("Untouched Valley");
@@ -462,7 +533,7 @@ function update(dt) {
   audio.update(state.plane.throttle, state.plane.speed, true);
   statusEl.textContent = `${valley.name}. Altitude ${Math.round(state.plane.alt)} metres, `
     + `speed ${Math.round(state.plane.speed)} knots, heading ${Math.round(state.plane.heading)} degrees. `
-    + `Score ${state.score}. Farmsteads woken ${state.farmWoken} of 18, lantern chain ${state.lanternChain}. Noon in ${Math.max(0, Math.ceil(state.dawnLeft))} seconds: the shadow dies at noon.`
+    + `Score ${state.score}. Dawn ${state.dawnNumber}. Farmsteads woken ${state.farmWoken} of 18, ${state.rememberedLit} lanterns still lit from earlier dawns, shadow scars ${state.memory.scars}, lantern chain ${state.lanternChain}. ${runStory(false)} Noon in ${Math.max(0, Math.ceil(state.dawnLeft))} seconds: the shadow dies at noon.`
     + (state.torn ? " Shadow torn in two: mend it low over the river." : "");
 }
 
@@ -536,7 +607,15 @@ window.addEventListener("pointerup", () => { pointer = null; });
 
 // Composed, deterministic frames for screenshots: real renders of real state.
 function composeShot(name) {
+  // Every shot is dawn #4+: earlier dawns left 11 lanterns burning and
+  // two scars on her shadow, so persistence is visible in every frame.
+  state.memory = {
+    dawns: 3, scars: 2, bestChain: 3,
+    lit: ["0-0", "0-1", "0-2", "1-0", "1-1", "2-0", "2-1", "3-0", "3-2", "4-1", "5-0"],
+    lastStory: "Dawn #3: 8 lanterns still burned from dawns before, she woke 3 farmsteads last at Cinderford, tore her shadow once over Millrace and stitched it whole again, carrying 2 scars into tomorrow, threaded 19 gates, and noon found 7 houses still waiting in the dark.",
+  };
   if (name === "title") {
+    state.dawnNumber = 4; state.rememberedLit = 11;
     state.mode = "title";
     state.time = 4.2;
     state.plane.dist = 1500; state.plane.x = -0.12; state.plane.alt = 268;
@@ -560,8 +639,8 @@ function composeShot(name) {
     state.score = 2980; state.combo = 4; state.bestCombo = 4;
     state.gatesHit = 13; state.twinHit = 2; state.contractCount = 1;
     state.hull = 86; state.fuel = 72; state.dawnLeft = 64;
-    state.farmWoken = 7; state.valleyFarmWoken = 2;
-    state.lanternChain = 2; state.plane.lanternChain = 2; state.lanternBest = 2; state.lanternLit = 7;
+    state.farmWoken = 2; state.valleyFarmWoken = 0;
+    state.lanternChain = 2; state.plane.lanternChain = 2; state.lanternBest = 3; state.lanternLit = 2; state.plane.scars = 2; state.lastWakeTown = "Millrace"; state.lastTearTown = "Emberwick"; state.tornCount = 1; state.mendCount = 1;
     const farm = state.world.farmsteads[0];
     farm.dist = state.plane.dist + 55; farm.x = -1.08; farm.woken = true;
     state.world.farmsteads[1].dist = state.plane.dist + 620;
@@ -585,11 +664,11 @@ function composeShot(name) {
     state.shadeCharge = 68; state.shadeLocks = 2;
     state.plane.weight = 5;
     state.plane.wild = 1;
-    state.feats = new Set(["First Shadow", "Twin Threader", "Combo x3", "Farm Waker", "Shade Lock"]);
+    state.feats = new Set(["First Shadow", "Twin Threader", "Combo x3", "Farm Waker", "Shade Lock", "Still Lit"]);
     state.lastFeat = "Shade Lock";
     state.log = ["— Riverbend Terraces · Millrace", "TWIN GATE landed +312 (combo x4)",
-      "farmstead woken +75 · 7/18 · lantern chain x2, next gate +12%", "gate threaded — weight 5/8 · precision up, agility down"];
-    banner("THEY LIT LANTERNS FOR HER — SHADOW IN THE RING BEFORE NOON", 99);
+      "11/18 lanterns still lit from dawns before · scar x2", "gate threaded — weight 5/8 · precision up, agility down"];
+    banner("STILL LIT FROM LAST DAWN — THEY KEPT HER LANTERNS BURNING", 99);
     updateDerived(0);
     burst(gate.x, 95, "#ffd166", 16);
   } else if (name === "noon") {
@@ -606,7 +685,7 @@ function composeShot(name) {
     state.windNow = -0.21;
     state.score = 4710; state.combo = 6; state.bestCombo = 8;
     state.gatesHit = 27; state.twinHit = 7; state.contractCount = 3;
-    state.farmWoken = 16; state.valleyFarmWoken = 1;
+    state.farmWoken = 3; state.valleyFarmWoken = 1;
     state.tornCount = 2; state.mendCount = 2;
     state.shadeLocks = 5; state.shadeMends = 1; state.shadeCharge = 42;
     state.plane.weight = 6;
@@ -616,7 +695,7 @@ function composeShot(name) {
     state.plane.tornSide = 1;
     state.world.farmsteads[0].woken = true;
     state.hull = 64; state.fuel = 38; state.dawnLeft = 23;
-    state.lanternChain = 0; state.plane.lanternChain = 0; state.lanternBest = 3; state.lanternLit = 16;
+    state.lanternChain = 0; state.plane.lanternChain = 0; state.lanternBest = 3; state.lanternLit = 3; state.plane.scars = 3; state.memory.scars = 3; state.lastWakeTown = "Bellweather"; state.lastTearTown = "Noonshadow";
     state.feats = new Set([...FEATS.slice(0, 14), "Shade Lock", "Kite Shepherd"]);
     state.lastFeat = "Bell Ringer";
     state.log = ["— Noonshadow Vale · Noonshadow", "TWIN GATE landed +312 (combo x6)",
@@ -645,14 +724,15 @@ function composeShot(name) {
     state.plane.heading = 91; state.showRunway = true;
     state.score = 5640; state.gatesHit = 31; state.twinHit = 9;
     state.bestCombo = 8; state.valleysDone = 6;
-    state.farmWoken = 17; state.valleyFarmWoken = 2;
-    state.lanternChain = 2; state.plane.lanternChain = 2; state.lanternBest = 3; state.lanternLit = 17;
+    state.memory.lit = [...state.memory.lit, "2-2", "4-0", "4-2"]; state.rememberedLit = 14; state.farmWoken = 4; state.valleyFarmWoken = 2; state.lastWakeTown = "Noonshadow"; state.lastTearTown = "Cinderford";
+    state.lanternChain = 2; state.plane.lanternChain = 2; state.lanternBest = 3; state.lanternLit = 4; state.plane.scars = 1; state.memory.scars = 1;
     state.tornCount = 3; state.mendCount = 3;
     state.shadeLocks = 8; state.shadeMends = 2;
     state.plane.weight = 8;
     state.plane.wild = 3;
-    state.feats = new Set([...FEATS.slice(0, 15), "Torn Shadow", "Shadow Mended", "Shade Lock", "Kite Shepherd", "Eclipse Mend", "Lantern Chain"]);
+    state.feats = new Set([...FEATS.slice(0, 15), "Torn Shadow", "Shadow Mended", "Shade Lock", "Kite Shepherd", "Eclipse Mend", "Lantern Chain", "Still Lit"]);
     state.endReason = "All six valleys woken, runway ahead, shadow folded neatly beneath you. +500";
+    state.story = runStory(true);
     state.log = ["Noonshadow Vale complete · 6/6 gates", "★ feat: Full Dawn"];
     updateDerived(0);
   }
@@ -671,4 +751,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.__longshadow = { state, startGame, version: "6.0.0" };
+window.__longshadow = { state, startGame, version: "7.0.0" };

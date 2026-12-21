@@ -115,6 +115,84 @@ export function lanternChainStep(chain = 0, event) {
   return Math.min(LANTERN_MAX, Math.max(0, chain || 0)); // hit/half/near keep it lit
 }
 
+// DAWN MEMORY (v7): consequences that outlive one run. A farmstead you wake
+// keeps its lantern lit into every later dawn (key "valley-farm"), so a
+// valley you served before starts with its lantern chain already strung.
+// Every tear leaves a shadow scar that changes how she flies next dawn
+// (looser, wilder, less precise); every mend heals one scar back. Pure
+// state transitions here; main.js persists the memory between sessions.
+export const SCAR_MAX = 5;
+export function freshMemory() {
+  return { dawns: 0, lit: [], scars: 0, bestChain: 0, lastStory: "" };
+}
+export function farmKey(valleyIndex, farmIndex) {
+  return `${valleyIndex}-${farmIndex}`;
+}
+export function memoryStep(memory, event, key = null, value = null) {
+  const m = {
+    dawns: memory?.dawns || 0,
+    lit: [...(memory?.lit || [])],
+    scars: Math.min(SCAR_MAX, Math.max(0, memory?.scars || 0)),
+    bestChain: memory?.bestChain || 0,
+    lastStory: memory?.lastStory || "",
+  };
+  if (event === "wake" && key && !m.lit.includes(key)) m.lit.push(key);
+  if (event === "tear") m.scars = Math.min(SCAR_MAX, m.scars + 1);
+  if (event === "mend") m.scars = Math.max(0, m.scars - 1);
+  if (event === "chain") m.bestChain = Math.max(m.bestChain, value || 0);
+  if (event === "dawn") { m.dawns += 1; if (value) m.lastStory = value; }
+  m.lit = m.lit.filter((k) => /^[0-5]-[0-2]$/.test(k)).slice(0, 18);
+  return m;
+}
+// Lanterns still burning in one valley from earlier dawns: they seed that
+// valley's starting chain (capped like any chain), so yesterday's kindness
+// literally widens today's first gate.
+export function rememberedInValley(memory, valleyIndex) {
+  return (memory?.lit || []).filter((k) => k.startsWith(`${valleyIndex}-`)).length;
+}
+export function scarProfile(scars = 0) {
+  const s = Math.min(SCAR_MAX, Math.max(0, Math.floor(scars || 0)));
+  return {
+    scars: s,
+    precisionCut: 0.015 * s,
+    agilityAdd: 0.02 * s,
+    wildnessAdd: 0.03 * s,
+    label: s ? `SHADOW SCAR x${s} \u00b7 looser, wilder` : "shadow unscarred",
+  };
+}
+
+// EMERGENT STORY (v7): one sentence written by the run itself — what she
+// woke, where she tore, how she mended, what still burned from before, and
+// who noon left waiting. Same dawn flown differently tells a different line.
+export function storyLine(s = {}) {
+  const dawn = s.dawn || 1;
+  const woke = s.farmWoken || 0;
+  const still = s.remembered || 0;
+  const waiting = Math.max(0, 18 - woke - still);
+  const torn = s.tornCount || 0;
+  const mended = s.mendCount || 0;
+  const gates = s.gatesHit || 0;
+  const chain = s.lanternBest || 0;
+  const parts = [`Dawn #${dawn}:`];
+  if (still > 0) parts.push(`${still} lantern${still === 1 ? "" : "s"} still burned,`);
+  parts.push(woke > 0
+    ? `she woke ${woke} farmstead${woke === 1 ? "" : "s"}${s.lastWakeTown ? ` last at ${s.lastWakeTown}` : ""},`
+    : "no farmstead woke for her,");
+  if (chain >= 2) parts.push(`strung a lantern chain x${chain},`);
+  if (torn > 0) {
+    parts.push(`tore her shadow ${torn === 1 ? "once" : `${torn} times`}${s.lastTearTown ? ` over ${s.lastTearTown}` : ""}`);
+    parts.push(mended >= torn ? "and stitched it whole again," : "and flew home still torn,");
+  }
+  if ((s.scars || 0) > 0) parts.push(`scarred x${s.scars},`);
+  parts.push(gates > 0 ? `threaded ${gates} gate${gates === 1 ? "" : "s"},` : "threaded no gate,");
+  parts.push(s.won
+    ? "and beat the noon."
+    : waiting > 0
+      ? `and noon found ${waiting} house${waiting === 1 ? "" : "s"} still waiting in the dark.`
+      : "and every house had light before noon.");
+  return parts.join(" ");
+}
+
 export function judgeGate(gate, plane, shadowX, sharpness, fragments = null) {
   const handling = plane.handling || handlingProfile(plane, plane.sunStep ?? 6);
   sharpness = sharpness * handling.precisionMul * lanternBonus(plane.lanternChain).gateMul;
@@ -154,20 +232,21 @@ export function handlingProfile(plane, sunStep = 6) {
   const length = Math.abs(shadowOffset(plane.alt, sunStep, 1));
   const long = Math.min(1, Math.max(0, length / 0.70));
   const torn = !!plane.torn;
+  const scar = scarProfile(plane.scars);
   const precisionMul = Math.min(1.35, Math.max(0.68,
-    0.84 + 0.38 * long + 0.04 * weight - 0.06 * wild - (torn ? 0.10 : 0)));
+    0.84 + 0.38 * long + 0.04 * weight - 0.06 * wild - (torn ? 0.10 : 0) - scar.precisionCut));
   const lantern = lanternBonus(plane.lanternChain);
   const agilityMul = Math.min(1.42, Math.max(0.46,
-    1.18 - 0.36 * long - 0.04 * weight + 0.05 * wild + (torn ? 0.08 : 0) + lantern.agilityAdd));
+    1.18 - 0.36 * long - 0.04 * weight + 0.05 * wild + (torn ? 0.08 : 0) + lantern.agilityAdd + scar.agilityAdd));
   const climbMul = Math.min(1.25, Math.max(0.55,
     1.08 - 0.26 * long - 0.03 * weight + 0.04 * wild));
   const wildness = Math.min(1.8, Math.max(0.05,
-    0.12 + 0.78 * (1 - long) + 0.20 * wild + (torn ? 0.45 : 0) - lantern.wildnessCut));
+    0.12 + 0.78 * (1 - long) + 0.20 * wild + (torn ? 0.45 : 0) - lantern.wildnessCut + scar.wildnessAdd));
   const label = torn ? "TORN \u00b7 WILD"
     : long >= 0.62 ? "LONG \u00b7 PRECISE \u00b7 HEAVY"
     : long <= 0.30 ? "SHORT \u00b7 AGILE \u00b7 WILD"
     : "MID \u00b7 BALANCED";
-  return { length, long, weight, wild, precisionMul, agilityMul, climbMul, wildness, label, lantern };
+  return { length, long, weight, wild, precisionMul, agilityMul, climbMul, wildness, label, lantern, scar };
 }
 
 export function stepFlight(plane, input, dt, airframe, wind, gust, sunStep = 6) {

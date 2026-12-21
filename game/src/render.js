@@ -2,7 +2,7 @@
 // shadow, gates ahead, and a dense instrument HUD. Everything is drawn from
 // live game state; screenshots are real frames of this code.
 import { AIRFRAMES, FEATS, GATE_TYPES, SUN_STEPS, VALLEYS } from "./config.js";
-import { kiteAt, kiteShadeX, lanternBonus, riverXAt, handlingProfile } from "./physics.js";
+import { kiteAt, kiteShadeX, lanternBonus, riverXAt, handlingProfile, storyLine } from "./physics.js";
 
 export function panel(ctx, x, y, w, h, alpha = 0.72) {
   ctx.save();
@@ -26,6 +26,23 @@ export function text(ctx, str, x, y, size, color = "#fff7e6", align = "left", we
   ctx.fillStyle = color;
   ctx.fillText(str, x, y);
   ctx.restore();
+}
+
+// Word-wrap one emergent story sentence into a panel; returns lines drawn.
+export function wrapText(ctx, str, x, y, maxW, size, color, lineH, maxLines = 3) {
+  ctx.save();
+  ctx.font = `700 ${size}px "Trebuchet MS", Verdana, sans-serif`;
+  const words = String(str).split(" ");
+  const lines = [];
+  let line = "";
+  for (const word of words) {
+    if (line && ctx.measureText(`${line} ${word}`).width > maxW) { lines.push(line); line = word; }
+    else line = line ? `${line} ${word}` : word;
+  }
+  if (line) lines.push(line);
+  ctx.restore();
+  lines.slice(0, maxLines).forEach((l, i) => text(ctx, l, x, y + i * lineH, size, color, "left", 700));
+  return Math.min(lines.length, maxLines);
 }
 
 export function bar(ctx, x, y, w, h, frac, color, label, value) {
@@ -373,7 +390,7 @@ function drawFarmsteads(ctx, state, W, H) {
     // Emotional stakes, readable in one glance: asleep = still waiting for
     // your shadow before noon; woken = a lantern lit for you on the yard.
     if (s > 0.30 && farm.rel < 1000) {
-      text(ctx, farm.woken ? "LANTERN LIT FOR YOU" : "WAITING FOR YOUR SHADOW",
+      text(ctx, farm.remembered ? "STILL LIT FROM LAST DAWN" : farm.woken ? "LANTERN LIT FOR YOU" : "WAITING FOR YOUR SHADOW",
         0, -houseH - 34 * s, Math.max(11, 17 * s), farm.woken ? "#ffd166" : "#cfd2ff", "center", 900);
     }
     if (farm.woken) {
@@ -836,21 +853,25 @@ function drawHUD(ctx, state, W, H) {
   text(ctx, `NOON IN ${Math.floor(dawnMin / 60)}:${String(Math.floor(dawnMin % 60)).padStart(2, "0")} — shadow dies`,
     W - 312, 50, 12, "#ffe9bd", "left", 800);
   // Right rail, four lines: contract, farmsteads, feats, shade charge.
-  panel(ctx, W - 262, 76, 250, 158);
+  panel(ctx, W - 262, 76, 250, 186);
   text(ctx, "CONTRACT", W - 248, 92, 12, "#ffd166", "left", 900);
   text(ctx, valley.contract, W - 248, 110, 12, "#ffffff", "left", 700);
   text(ctx, `${Math.min(state.contractCount, valley.contractNeed)}/${valley.contractNeed} · ${valley.town}`,
     W - 248, 128, 12, state.contractDone ? "#7CFC9A" : "#cfd2ff", "left", 700);
-  text(ctx, `FARMSTEADS WOKEN ${state.farmWoken}/18`, W - 248, 150, 12, "#ffd166", "left", 900);
+  text(ctx, `FARMSTEADS LIT ${(state.farmWoken || 0) + (state.rememberedLit || 0)}/18`, W - 248, 150, 12, "#ffd166", "left", 900);
   // HANDLING TRADE-OFF panel: long = precise/heavy, short/torn = agile/wild.
   const handling = handlingProfile(state.plane, state.sunStep);
-  panel(ctx, 12, 76, 316, 168, 0.80);
+  panel(ctx, 12, 76, 316, 190, 0.80);
   text(ctx, "HANDLING TRADE-OFF", 24, 92, 12, "#cfd2ff", "left", 800);
   text(ctx, handling.label, 24, 114, 20, state.plane.torn ? "#ff8f8f" : "#ffd166", "left", 900);
   bar(ctx, 24, 148, 292, 10, Math.min(1, handling.precisionMul / 1.35), "#7CFC9A", "PRECISION", `${handling.precisionMul.toFixed(2)}x`);
   bar(ctx, 24, 178, 292, 10, Math.min(1, handling.agilityMul / 1.42), "#4cc9f0", "AGILITY", `${handling.agilityMul.toFixed(2)}x`);
   bar(ctx, 24, 208, 292, 10, Math.min(1, handling.wildness / 1.8), "#ff8f8f", "WILDNESS", `${handling.wildness.toFixed(2)}x`);
   text(ctx, `weight ${handling.weight}/8 from gates \u00b7 wild ${handling.wild}/6 from tears`, 24, 232, 11.5, "#ffe9bd", "left", 700);
+  text(ctx, handling.scar.scars > 0
+    ? `scar x${handling.scar.scars} from earlier dawns: agility up, precision down`
+    : "no scars yet \u00b7 a tear today changes tomorrow",
+    24, 250, 11, handling.scar.scars > 0 ? "#ff8f8f" : "#8a86a8", "left", 800);
 
   for (let i = 0; i < 3; i++) {
     ctx.save();
@@ -862,17 +883,35 @@ function drawHUD(ctx, state, W, H) {
     W - 248, 166, 12, "#ffe9bd", "left", 800);
   text(ctx, (state.lanternChain || 0) > 0
     ? `LANTERN CHAIN x${state.lanternChain} · NEXT GATE +${state.lanternChain * 6}%`
-    : `LANTERN CHAIN DARK · ${18 - state.farmWoken} still waiting`,
+    : `LANTERN CHAIN DARK · ${Math.max(0, 18 - state.farmWoken - (state.rememberedLit || 0))} still waiting`,
     W - 248, 184, 11.5, (state.lanternChain || 0) > 0 ? "#ffd166" : "#8a86a8", "left", 900);
   bar(ctx, W - 248, 212, 222, 10, (state.shadeCharge || 0) / 100,
     state.inShade ? "#7CFC9A" : "#8f9bff", "KITE SHADE CHARGE",
     state.torn ? "full = mend" : `${Math.round(state.shadeCharge || 0)}%`);
+  // Dawn memory: what earlier runs left burning, and what they scarred.
+  text(ctx, `DAWN #${state.dawnNumber || 1} \u00b7 MEMORY ${state.rememberedLit || 0}/18 STILL LIT`,
+    W - 248, 240, 11.5, "#ffd166", "left", 900);
+  text(ctx, (state.memory?.scars || 0) > 0
+    ? `SHADOW SCAR x${state.memory.scars} \u00b7 mend heals one`
+    : "shadow unscarred \u00b7 tears scar tomorrow",
+    W - 248, 256, 11, (state.memory?.scars || 0) > 0 ? "#ff8f8f" : "#8a86a8", "left", 800);
   // Bottom-left bars: throttle, fuel, hull.
   panel(ctx, 12, H - 108, 250, 100);
   bar(ctx, 24, H - 76, 226, 11, p.throttle, "#ffd166", "THROTTLE  R/F", `${Math.round(p.throttle * 100)}%`);
   bar(ctx, 24, H - 46, 226, 11, state.fuel / state.fuelMax, "#4cc9f0", "FUEL", `${Math.max(0, Math.round(state.fuel))}`);
   bar(ctx, 24, H - 16, 226, 11, state.hull / state.hullMax, state.hull < 30 ? "#ff4444" : "#7CFC9A",
     "HULL", `${Math.max(0, Math.round(state.hull))}`);
+  // Emergent story strip: the sentence this run is writing, live.
+  const story = storyLine({
+    dawn: state.dawnNumber, farmWoken: state.farmWoken, remembered: state.rememberedLit,
+    tornCount: state.tornCount, mendCount: state.mendCount, gatesHit: state.gatesHit,
+    lanternBest: state.lanternBest, scars: state.memory?.scars,
+    lastWakeTown: state.lastWakeTown, lastTearTown: state.lastTearTown,
+  });
+  const storyW = Math.min(560, W - 560);
+  panel(ctx, W / 2 - storyW / 2, H - 158, storyW, 66, 0.78);
+  text(ctx, "THIS DAWN'S STORY", W / 2 - storyW / 2 + 14, H - 146, 10.5, "#ffd166", "left", 900);
+  wrapText(ctx, story, W / 2 - storyW / 2 + 14, H - 130, storyW - 28, 12, "#fff7e6", 15, 3);
   // Bottom-center shadow alignment track: gate vs shadow vs ideal plane spot.
   const trackW = Math.min(560, W - 560);
   const trackX = W / 2 - trackW / 2;

@@ -1,7 +1,7 @@
 // Title, valley-complete upgrade choice, pause and dawn results overlays,
 // drawn over the live scene so every screenshot still shows the game itself.
 import { AIRFRAMES, FEATS, UPGRADES, VALLEYS } from "./config.js";
-import { drawPlaneShape, panel, text } from "./render.js";
+import { drawPlaneShape, panel, text, wrapText } from "./render.js";
 
 export function drawTitle(ctx, state, W, H) {
   ctx.save();
@@ -9,12 +9,19 @@ export function drawTitle(ctx, state, W, H) {
   ctx.fillRect(0, 0, W, H);
   panel(ctx, W / 2 - 430, 20, 860, 134, 0.82);
   text(ctx, "LONGSHADOW", W / 2, 58, 54, "#ffd166", "center", 900);
-  text(ctx, "Eighteen farmsteads wait for your shadow before noon takes it — wake one, they light a lantern chain",
+  text(ctx, "Eighteen farmsteads wait for your shadow before noon takes it \u2014 wake one, they light a lantern",
     W / 2, 96, 17, "#ffffff", "center", 700);
-  text(ctx, "36 gates \u00d7 12 suns \u00d7 3 airframes = 1,296 dawn runs \u00b7 18 farmsteads \u00b7 28 feats",
+  text(ctx, "36 gates \u00d7 12 suns \u00d7 3 airframes = 1,296 dawn runs \u00b7 18 farmsteads \u00b7 29 feats",
     W / 2, 120, 14.5, "#4cc9f0", "center", 800);
-  text(ctx, "Each lantern widens the next gate +6% \u00b7 miss or tear, the chain goes dark \u00b7 long = precise/heavy, short = agile/wild",
+  text(ctx, (state.rememberedLit || 0) > 0
+    ? `Dawn #${state.dawnNumber || 1} \u00b7 ${state.rememberedLit}/18 lanterns still lit from your last dawn \u00b7 shadow scar x${state.memory?.scars || 0}`
+    : "Lanterns you light stay lit next dawn \u00b7 every tear scars how she flies \u00b7 mend heals a scar",
     W / 2, 141, 13.5, "#ff8f8f", "center", 800);
+  if (state.memory?.lastStory) {
+    panel(ctx, W / 2 - 430, H - 258, 860, 52, 0.82);
+    text(ctx, "LAST DAWN'S STORY", W / 2 - 414, H - 244, 10.5, "#ffd166", "left", 900);
+    wrapText(ctx, state.memory.lastStory, W / 2 - 414, H - 228, 828, 12.5, "#fff7e6", 15, 2);
+  }
   // Airframe cards; the selected one is lit.
   AIRFRAMES.forEach((frame, i) => {
     const x = W / 2 - 430 + i * 292;
@@ -75,7 +82,8 @@ export function drawResults(ctx, state, W, H) {
   const won = state.mode === "won";
   text(ctx, won ? "THE SUN IS UP. THE SHADOW RESTS." : "FORCED DOWN AT DAWN",
     W / 2, 78, 30, won ? "#ffd166" : "#ff8f8f", "center", 900);
-  text(ctx, state.endReason, W / 2, 110, 15, "#ffffff", "center", 700);
+  text(ctx, state.endReason, W / 2, 106, 15, "#ffffff", "center", 700);
+  if (state.story) wrapText(ctx, state.story, W / 2 - 330, 124, 660, 12.5, "#ffe9bd", 15, 3);
   const grade = state.score >= 5200 ? "S" : state.score >= 3900 ? "A"
     : state.score >= 2600 ? "B" : state.score >= 1400 ? "C" : "D";
   text(ctx, grade, W / 2 - 240, 196, 96, "#ff5d8f", "center", 900);
@@ -83,8 +91,9 @@ export function drawResults(ctx, state, W, H) {
   const rows = [
     ["Final score", state.score.toLocaleString("en-US")],
     ["Dawn gates landed", `${state.gatesHit} / 36`],
-    ["Farmsteads woken", `${state.farmWoken} / 18`],
-    ["Lanterns lit for her / best chain", `${state.lanternLit || 0} / x${state.lanternBest || 0}`],
+    ["Farmsteads woken this dawn", `${state.farmWoken} / 18`],
+    ["Lanterns lit / best chain", `${state.lanternLit || 0} / x${state.lanternBest || 0}`],
+    ["Still lit tomorrow / shadow scars", `${state.memory?.lit?.length || 0} / 18 \u00b7 scar x${state.memory?.scars || 0}`],
     ["Twin gates threaded", String(state.twinHit)],
     ["Best combo", `x${state.bestCombo}`],
     ["Shadow torn / mended", `${state.tornCount || 0} / ${state.mendCount || 0}`],
@@ -93,7 +102,7 @@ export function drawResults(ctx, state, W, H) {
     ["Valleys woken", `${state.valleysDone} / 6`],
   ];
   rows.forEach(([label, value], i) => {
-    const y = 144 + i * 29;
+    const y = 168 + i * 26;
     text(ctx, label, W / 2 - 110, y, 16, "#cfd2ff", "left", 700);
     text(ctx, value, W / 2 + 300, y, 17, "#ffffff", "right", 900);
   });
