@@ -5,11 +5,11 @@
 // Also flies the torn-shadow rules end to end: the shadow tears on birds,
 // towers and cloud banks, handling pulls, the autopilot dives to the river
 // mist to mend, and farmsteads wake when the shadow sweeps across them.
-import { AIRFRAMES, FEATS, VALLEYS } from "../game/src/config.js";
+import { AIRFRAMES, FEATS, SUN_STEPS, VALLEYS } from "../game/src/config.js";
 import {
   canMendOverRiver, gustAt, judgeGate, kiteShadeX, riverXAt, shadeChargeStep,
   shadeLock, shadowFragments, shadowLateral, shadowOffset, shadowSharpness,
-  stepFlight, tornSpread,
+  handlingProfile, stepFlight, tornSpread,
 } from "../game/src/physics.js";
 import { buildValley, totalFarmsteads, totalGates, totalKites } from "../game/src/world.js";
 
@@ -218,4 +218,97 @@ if (shade.shadeTravel < 0.1) { console.error("FAIL: kite shade must sweep as the
 if (!shade.parked || shade.outside) { console.error("FAIL: shade lock must trigger inside the disc and only there"); process.exit(1); }
 if (shade.sharpRatio < 1.4) { console.error("FAIL: shade lock must sharpen the shadow"); process.exit(1); }
 if (shade.charge < 100 || shade.drained >= shade.charge) { console.error("FAIL: shade charge must fill in lock and drain out of it"); process.exit(1); }
-console.log("PASS: shadow aiming wins, gates reachable, hull survives, shadow tears and mends, farmsteads wake, kite shade locks and charges");
+
+// ---- V4: handling trade-off + 1,296 dawn runs ------------------------------
+// 36 gates (6 valleys x 6) x 12 sun angles x 3 airframes = 1,296 dawn runs,
+// each one actually flown by the shadow-aiming autopilot and judged.
+const mkPlane = (alt, weight = 0, wild = 0, torn = false) => ({
+  x: 0, alt, dist: 0, bank: 0, heading: 0, pitchVis: 0, throttle: 0.6,
+  speed: 120, flaring: false, rudderBonus: 0, engineBonus: 0,
+  torn, tornSide: 1, weight, wild,
+});
+const longP = handlingProfile(mkPlane(340, 5, 1), 2);
+const shortP = handlingProfile(mkPlane(120, 1, 4, true), 11);
+if (!(longP.label.startsWith("LONG") && shortP.label.startsWith("TORN"))) {
+  console.error("FAIL: handling labels must read LONG vs TORN"); process.exit(1);
+}
+if (!(longP.precisionMul > shortP.precisionMul + 0.25)) {
+  console.error("FAIL: long shadow must be markedly more precise"); process.exit(1);
+}
+if (!(longP.agilityMul < shortP.agilityMul - 0.25)) {
+  console.error("FAIL: long/heavy shadow must answer markedly slower"); process.exit(1);
+}
+if (!(shortP.wildness > longP.wildness + 0.6)) {
+  console.error("FAIL: short/torn shadow must be markedly wilder"); process.exit(1);
+}
+const w0 = handlingProfile(mkPlane(300, 0, 0), 3);
+const w8 = handlingProfile(mkPlane(300, 8, 0), 3);
+if (!(w8.precisionMul > w0.precisionMul && w8.agilityMul < w0.agilityMul)) {
+  console.error("FAIL: gate weight must trade agility for precision"); process.exit(1);
+}
+const t0 = handlingProfile(mkPlane(300, 0, 0), 3);
+const t6 = handlingProfile(mkPlane(300, 0, 6, true), 3);
+if (!(t6.wildness > t0.wildness + 0.8 && t6.precisionMul < t0.precisionMul)) {
+  console.error("FAIL: tears must trade precision for wildness"); process.exit(1);
+}
+// Flown response: identical full-roll input, heavy long shadow vs wild short.
+function rollResponse(plane, sun) {
+  const p = { ...plane };
+  for (let i = 0; i < 45; i++) stepFlight(p, { roll: 1, pitch: 0, throttle: 0 }, 1 / 30, AIRFRAMES[0], 0, 0, sun);
+  return Math.abs(p.x);
+}
+const heavyX = rollResponse(mkPlane(340, 6, 0), 2);
+const wildX = rollResponse(mkPlane(120, 0, 5, true), 11);
+if (!(wildX > heavyX * 1.25)) {
+  console.error(`FAIL: wild short shadow must out-turn heavy long (${wildX.toFixed(3)} vs ${heavyX.toFixed(3)})`);
+  process.exit(1);
+}
+let dawnRuns = 0, dawnHits = 0, shadowRuns = 0, shadowHits = 0;
+for (let v = 0; v < VALLEYS.length; v++) {
+  const world = buildValley(v);
+  for (const gate of world.gates) {
+    for (let sun = 0; sun < SUN_STEPS; sun++) {
+      for (const frame of AIRFRAMES) {
+        // Skilled policy: if the long shadow cannot reach the ring, descend
+        // to shorten it (trading precision for reach) before the approach.
+        let aimAlt = gate.alt;
+        if (gate.type === "shadow") {
+          while (aimAlt > 70 && Math.abs(gate.x - shadowOffset(aimAlt, sun, VALLEYS[v].sunDir)) > 0.92) aimAlt -= 10;
+        }
+        const plane = mkPlane(aimAlt, gate.index, sun > 8 ? 2 : 0, gate.index === 5);
+        plane.dist = gate.dist - 2600;
+        plane.x = Math.max(-1, Math.min(1,
+          gate.x - shadowOffset(aimAlt, sun, VALLEYS[v].sunDir) + 0.45));
+        for (let i = 0; i < 500 && plane.dist < gate.dist; i++) {
+          const shadowX = shadowLateral(plane.x, plane.alt, sun, VALLEYS[v].sunDir);
+          // Aim what the gate judges: shadow, plane, or the twin compromise.
+          const targetX = gate.type === "air" ? gate.x
+            : gate.type === "twin" ? (gate.x + (gate.x - (shadowX - plane.x))) / 2
+            : gate.x - (shadowX - plane.x);
+          const roll = Math.max(-1, Math.min(1, (targetX - plane.x) * 3));
+          const pitch = Math.max(-1, Math.min(1, (aimAlt - plane.alt) / 120));
+          stepFlight(plane, { roll, pitch, throttle: 0 }, 1 / 30, frame,
+            VALLEYS[v].wind * 0.35, 0, sun);
+        }
+        const shadowX = shadowLateral(plane.x, plane.alt, sun, VALLEYS[v].sunDir);
+        const sharp = shadowSharpness(plane.alt, frame.shadowSharp, 0, false, false, plane.torn, false);
+        const frags = plane.torn
+          ? shadowFragments(plane.x, plane.alt, sun, VALLEYS[v].sunDir, true) : null;
+        const verdict = judgeGate(gate, plane, shadowX, sharp, frags);
+        dawnRuns++;
+        if (verdict.result === "hit") dawnHits++;
+        if (gate.type === "shadow") { shadowRuns++; if (verdict.result === "hit") shadowHits++; }
+      }
+    }
+  }
+}
+if (shadowHits !== shadowRuns) {
+  console.error(`FAIL: shadow gates must all be landable, ${shadowHits}/${shadowRuns}`); process.exit(1);
+}
+if (dawnRuns !== 1296) {
+  console.error(`FAIL: dawn runs must be 36x12x3=1296, got ${dawnRuns}`); process.exit(1);
+}
+console.log(`dawn runs: ${dawnRuns} flown+judged (36 gates x 12 sun x 3 airframes), hits ${dawnHits} (${(100 * dawnHits / dawnRuns).toFixed(1)}%)`);
+console.log(`handling: LONG precision ${longP.precisionMul.toFixed(2)}x agility ${longP.agilityMul.toFixed(2)}x wild ${longP.wildness.toFixed(2)}x | TORN/SHORT precision ${shortP.precisionMul.toFixed(2)}x agility ${shortP.agilityMul.toFixed(2)}x wild ${shortP.wildness.toFixed(2)}x`);
+console.log(`shadow gates ${shadowHits}/${shadowRuns} hit across all sun angles; roll response wild ${wildX.toFixed(3)} vs heavy ${heavyX.toFixed(3)}`);
+console.log("PASS: shadow aiming wins, gates reachable, hull survives, torn shadow + farmstead wakes, kite shade, handling trade-off (long=precise/heavy, short/torn=agile/wild), 1,296 dawn runs flown+judged");

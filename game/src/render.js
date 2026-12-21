@@ -2,7 +2,7 @@
 // shadow, gates ahead, and a dense instrument HUD. Everything is drawn from
 // live game state; screenshots are real frames of this code.
 import { AIRFRAMES, FEATS, GATE_TYPES, SUN_STEPS, VALLEYS } from "./config.js";
-import { kiteAt, kiteShadeX, riverXAt } from "./physics.js";
+import { kiteAt, kiteShadeX, riverXAt, handlingProfile } from "./physics.js";
 
 export function panel(ctx, x, y, w, h, alpha = 0.72) {
   ctx.save();
@@ -772,6 +772,16 @@ function drawHUD(ctx, state, W, H) {
   text(ctx, `${Math.min(state.contractCount, valley.contractNeed)}/${valley.contractNeed} · ${valley.town}`,
     W - 248, 128, 12, state.contractDone ? "#7CFC9A" : "#cfd2ff", "left", 700);
   text(ctx, `FARMSTEADS WOKEN ${state.farmWoken}/18`, W - 248, 150, 12, "#ffd166", "left", 900);
+  // HANDLING TRADE-OFF panel: long = precise/heavy, short/torn = agile/wild.
+  const handling = handlingProfile(state.plane, state.sunStep);
+  panel(ctx, 12, 76, 316, 146, 0.80);
+  text(ctx, "HANDLING TRADE-OFF", 24, 92, 12, "#cfd2ff", "left", 800);
+  text(ctx, handling.label, 24, 114, 20, state.plane.torn ? "#ff8f8f" : "#ffd166", "left", 900);
+  bar(ctx, 24, 140, 292, 10, Math.min(1, handling.precisionMul / 1.35), "#7CFC9A", "PRECISION", `${handling.precisionMul.toFixed(2)}x`);
+  bar(ctx, 24, 164, 292, 10, Math.min(1, handling.agilityMul / 1.42), "#4cc9f0", "AGILITY", `${handling.agilityMul.toFixed(2)}x`);
+  bar(ctx, 24, 188, 292, 10, Math.min(1, handling.wildness / 1.8), "#ff8f8f", "WILDNESS", `${handling.wildness.toFixed(2)}x`);
+  text(ctx, `weight ${handling.weight}/8 from gates \u00b7 wild ${handling.wild}/6 from tears`, 24, 210, 11.5, "#ffe9bd", "left", 700);
+
   for (let i = 0; i < 3; i++) {
     ctx.save();
     ctx.fillStyle = state.world.farmsteads[i].woken ? "#ffd166" : "rgba(255,255,255,0.25)";

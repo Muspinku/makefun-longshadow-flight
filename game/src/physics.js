@@ -92,6 +92,8 @@ export function shadeChargeStep(charge, inShade, dt) {
 }
 
 export function judgeGate(gate, plane, shadowX, sharpness, fragments = null) {
+  const handling = plane.handling || handlingProfile(plane, plane.sunStep ?? 6);
+  sharpness = sharpness * handling.precisionMul;
   const r = gate.radius * sharpness;
   // Torn: either fragment can land the gate, but the tear itself costs aim:
   // the winning fragment's error carries a fixed penalty, so two chances
@@ -116,7 +118,45 @@ function verdict(hit, err, r) {
   return { result: "miss", quality: 0 };
 }
 
-export function stepFlight(plane, input, dt, airframe, wind, gust) {
+
+// HANDLING TRADE-OFF: a long dawn shadow tracks true (precision up) but the
+// aircraft answers like a laden barge (agility/climb down). A short noon
+// shadow is agile but wanders wild. Every gate threaded adds weight
+// (steadier, heavier); every tear adds wild (looser, less precise) until a
+// mend stitches her steady again.
+export function handlingProfile(plane, sunStep = 6) {
+  const weight = Math.min(8, Math.max(0, plane.weight || 0));
+  const wild = Math.min(6, Math.max(0, plane.wild || 0));
+  const length = Math.abs(shadowOffset(plane.alt, sunStep, 1));
+  const long = Math.min(1, Math.max(0, length / 0.70));
+  const torn = !!plane.torn;
+  const precisionMul = Math.min(1.35, Math.max(0.68,
+    0.84 + 0.38 * long + 0.04 * weight - 0.06 * wild - (torn ? 0.10 : 0)));
+  const agilityMul = Math.min(1.42, Math.max(0.46,
+    1.18 - 0.36 * long - 0.04 * weight + 0.05 * wild + (torn ? 0.08 : 0)));
+  const climbMul = Math.min(1.25, Math.max(0.55,
+    1.08 - 0.26 * long - 0.03 * weight + 0.04 * wild));
+  const wildness = Math.min(1.8, Math.max(0.05,
+    0.12 + 0.78 * (1 - long) + 0.20 * wild + (torn ? 0.45 : 0)));
+  const label = torn ? "TORN \u00b7 WILD"
+    : long >= 0.62 ? "LONG \u00b7 PRECISE \u00b7 HEAVY"
+    : long <= 0.30 ? "SHORT \u00b7 AGILE \u00b7 WILD"
+    : "MID \u00b7 BALANCED";
+  return { length, long, weight, wild, precisionMul, agilityMul, climbMul, wildness, label };
+}
+
+export function stepFlight(plane, input, dt, airframe, wind, gust, sunStep = 6) {
+  const handling = handlingProfile(plane, sunStep);
+  plane.handling = handling;
+  plane.sunStep = sunStep;
+  input = { ...input,
+    roll: (input.roll || 0) * handling.agilityMul,
+    pitch: (input.pitch || 0) * handling.climbMul,
+    throttle: (input.throttle || 0) * (1 - 0.02 * handling.weight) };
+  // Short / torn shadows wander; a long shadow tracks true.
+  const wander = Math.sin(plane.dist * 0.008 + handling.wild * 1.7);
+  plane.x += wander * 0.16 * handling.wildness * dt;
+  plane.heading += wander * 1.6 * handling.wildness * dt;
   const agility = airframe.agility * (plane.rudderBonus || 1);
   plane.bank += ((input.roll * 0.9) - plane.bank) * Math.min(1, dt * 5);
   plane.x += (plane.bank * 0.85 * agility + wind + gust) * dt;

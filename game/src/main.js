@@ -2,7 +2,7 @@
 // State machine, input and the dawn itself: 6 valleys, 36 gates, one sunrise.
 import { AIRFRAMES, FEATS, GATE_TYPES, SUN_STEPS, VALLEYS } from "./config.js";
 import {
-  canMendOverRiver, gustAt, judgeGate, kiteShadeX, shadeChargeStep,
+  canMendOverRiver, gustAt, handlingProfile, judgeGate, kiteShadeX, shadeChargeStep,
   shadeLock, shadowFragments, shadowLateral, shadowSharpness, stepFlight,
 } from "./physics.js";
 import { buildValley } from "./world.js";
@@ -29,7 +29,7 @@ const state = {
   windNow: 0, flareCooldown: 0, flareTime: 0, lensBonus: 0,
   upgradeChoices: [], endReason: "", showRunway: false,
   valleyDamage: false, valleyGatesHit: 0,
-  torn: false, tornSide: 1, tearCooldown: 0, tornCount: 0, mendCount: 0,
+  torn: false, tornSide: 1, weight: 0, wild: 0, sunStep: 6, handling: null, tearCooldown: 0, tornCount: 0, mendCount: 0,
   shadowFrag: [0], farmWoken: 0, valleyFarmWoken: 0,
   inShade: false, shadeCharge: 0, shadeLocks: 0, shadeMends: 0,
 };
@@ -163,10 +163,11 @@ function tearShadow(cause) {
   state.plane.torn = true;
   state.plane.tornSide = state.tornSide;
   state.tornCount += 1;
+  state.plane.wild = Math.min(6, (state.plane.wild || 0) + 1);
   awardFeat("Torn Shadow");
   state.shake = Math.max(state.shake, 0.7);
   log(`shadow TORN by ${cause} — pulls ${state.tornSide > 0 ? "east" : "west"}`);
-  banner("SHADOW TORN — mend it over the river", 2.8);
+  banner("SHADOW TORN — WILD! mend it over the river", 2.8);
   audio.thud();
   updateDerived(0);
 }
@@ -176,11 +177,13 @@ function mendShadow(cause) {
   state.torn = false;
   state.plane.torn = false;
   state.mendCount += 1;
+  state.plane.wild = Math.max(0, (state.plane.wild || 0) - 1);
+  state.plane.weight = Math.min(8, (state.plane.weight || 0) + 0.5);
   state.tearCooldown = 4; // river mist clings a while; no instant re-tear
   state.score += 50;
   awardFeat("Shadow Mended");
   log(`shadow mended ${cause} +50 — one shadow again`);
-  banner("SHADOW MENDED +50", 1.8);
+  banner("SHADOW MENDED +50 — stitched, heavier, precise", 1.8);
   burst(state.shadowX, 0, "#4cc9f0", 30);
   audio.gateHit(false);
   updateDerived(0);
@@ -221,6 +224,8 @@ function judgeCrossedGate(gate) {
     const points = Math.round((spec.points + verdict.quality * 80) * (1 + (state.combo - 1) * 0.15));
     state.score += points;
     state.gatesHit += 1;
+    state.plane.weight = Math.min(8, (state.plane.weight || 0) + 1);
+    log(`gate threaded \u2014 she flies heavier (weight ${state.plane.weight}/8, precision up, agility down)`);
     state.valleyGatesHit += 1;
     if (gate.type === "twin") { state.twinHit += 1; awardFeat("Twin Threader"); }
     if (state.gatesHit === 1) awardFeat("First Shadow");
@@ -380,7 +385,7 @@ function update(dt) {
     state.flareTime -= dt;
     state.plane.flaring = state.flareTime > 0;
   }
-  stepFlight(state.plane, readInput(), dt, AIRFRAMES[state.airframeIndex], state.windNow * 0.35, 0);
+  stepFlight(state.plane, readInput(), dt, AIRFRAMES[state.airframeIndex], state.windNow * 0.35, 0, state.sunStep);
   state.fuel -= (0.30 + state.plane.throttle * 0.34) * dt;
   state.dawnLeft -= dt;
   checkObstacles(prevDist);
@@ -555,11 +560,13 @@ function composeShot(name) {
     kite.x = (state.shadowX - 0.19) - (kiteShadeX(kite, state.time, state.sunStep, VALLEYS[1].sunDir) - kite.x);
     state.world.kites[1].dist = state.plane.dist + 2600;
     state.shadeCharge = 68; state.shadeLocks = 2;
+    state.plane.weight = 5;
+    state.plane.wild = 1;
     state.feats = new Set(["First Shadow", "Twin Threader", "Combo x3", "Farm Waker", "Shade Lock"]);
     state.lastFeat = "Shade Lock";
     state.log = ["— Riverbend Terraces · Millrace", "TWIN GATE landed +312 (combo x4)",
-      "farmstead woken +75 · 7/18 windows lit", "SHADE LOCK 2 — kite shade sharpens your shadow"];
-    banner("SHADE LOCK — YOUR SHADOW IS IN THE RING", 99);
+      "farmstead woken +75 · 7/18 windows lit", "gate threaded — weight 5/8 · precision up, agility down"];
+    banner("LONG SHADOW IN THE RING — PRECISE, BUT HEAVY", 99);
     updateDerived(0);
     burst(gate.x, 95, "#ffd166", 16);
   } else if (name === "noon") {
@@ -579,13 +586,18 @@ function composeShot(name) {
     state.farmWoken = 16; state.valleyFarmWoken = 1;
     state.tornCount = 2; state.mendCount = 2;
     state.shadeLocks = 5; state.shadeMends = 1; state.shadeCharge = 42;
+    state.plane.weight = 6;
+    state.plane.wild = 4;
+    state.torn = true;
+    state.plane.torn = true;
+    state.plane.tornSide = 1;
     state.world.farmsteads[0].woken = true;
     state.hull = 64; state.fuel = 38; state.dawnLeft = 41;
     state.feats = new Set([...FEATS.slice(0, 14), "Shade Lock", "Kite Shepherd"]);
     state.lastFeat = "Bell Ringer";
     state.log = ["— Noonshadow Vale · Noonshadow", "TWIN GATE landed +312 (combo x6)",
-      "★ feat: Bell Ringer", "runway in sight — shadow almost gone"];
-    banner("NOONSHADOW — THE SHADOW IS ALMOST GONE!", 99);
+      "★ feat: Bell Ringer", "tear — wild 4/6 · mend over the river to stitch her steady"];
+    banner("TORN SHORT SHADOW — AGILE, BUT WILD!", 99);
     updateDerived(0);
     burst(twin.x, 380, "#ffd166", 18);
   } else if (name === "upgrade") {
@@ -612,6 +624,8 @@ function composeShot(name) {
     state.farmWoken = 17; state.valleyFarmWoken = 2;
     state.tornCount = 3; state.mendCount = 3;
     state.shadeLocks = 8; state.shadeMends = 2;
+    state.plane.weight = 8;
+    state.plane.wild = 3;
     state.feats = new Set([...FEATS.slice(0, 15), "Torn Shadow", "Shadow Mended", "Shade Lock", "Kite Shepherd", "Eclipse Mend"]);
     state.endReason = "All six valleys woken, runway ahead, shadow folded neatly beneath you. +500";
     state.log = ["Noonshadow Vale complete · 6/6 gates", "★ feat: Full Dawn"];
