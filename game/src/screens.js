@@ -9,11 +9,11 @@ export function drawTitle(ctx, state, W, H) {
   ctx.fillRect(0, 0, W, H);
   panel(ctx, W / 2 - 430, 20, 860, 134, 0.82);
   text(ctx, "LONGSHADOW", W / 2, 58, 54, "#ffd166", "center", 900);
-  text(ctx, "Every dawn gate you thread makes her shadow heavier — every tear in it makes her wild",
-    W / 2, 96, 18.5, "#ffffff", "center", 700);
-  text(ctx, "36 gates \u00d7 12 suns \u00d7 3 airframes = 1,296 dawn runs \u00b7 18 farmsteads \u00b7 27 feats",
+  text(ctx, "Eighteen farmsteads wait for your shadow before noon takes it — wake one, they light a lantern chain",
+    W / 2, 96, 17, "#ffffff", "center", 700);
+  text(ctx, "36 gates \u00d7 12 suns \u00d7 3 airframes = 1,296 dawn runs \u00b7 18 farmsteads \u00b7 28 feats",
     W / 2, 120, 14.5, "#4cc9f0", "center", 800);
-  text(ctx, "Long shadow: precise but heavy \u00b7 Short shadow: agile but wild \u00b7 mend tears to stitch her steady",
+  text(ctx, "Each lantern widens the next gate +6% \u00b7 miss or tear, the chain goes dark \u00b7 long = precise/heavy, short = agile/wild",
     W / 2, 141, 13.5, "#ff8f8f", "center", 800);
   // Airframe cards; the selected one is lit.
   AIRFRAMES.forEach((frame, i) => {
@@ -84,6 +84,7 @@ export function drawResults(ctx, state, W, H) {
     ["Final score", state.score.toLocaleString("en-US")],
     ["Dawn gates landed", `${state.gatesHit} / 36`],
     ["Farmsteads woken", `${state.farmWoken} / 18`],
+    ["Lanterns lit for her / best chain", `${state.lanternLit || 0} / x${state.lanternBest || 0}`],
     ["Twin gates threaded", String(state.twinHit)],
     ["Best combo", `x${state.bestCombo}`],
     ["Shadow torn / mended", `${state.tornCount || 0} / ${state.mendCount || 0}`],

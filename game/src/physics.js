@@ -91,9 +91,33 @@ export function shadeChargeStep(charge, inShade, dt) {
   return Math.max(0, Math.min(100, next));
 }
 
+// LANTERN CHAIN (v6): the farmsteads are waiting for your shadow before
+// noon takes it. Wake one and the family lights a lantern for you; wake
+// the next and the lanterns link into a chain strung toward the next gate.
+// Each link (max 3, one per farmstead in a valley) widens the next gate's
+// ring by 6% and its warm updraft steadies her (agility up, wildness
+// down). Miss a gate or tear the shadow and the chain goes dark: the
+// people who lit it for you watch it break. A new valley starts dark.
+export const LANTERN_MAX = 3;
+export function lanternBonus(chain = 0) {
+  const links = Math.min(LANTERN_MAX, Math.max(0, Math.floor(chain || 0)));
+  return {
+    links,
+    gateMul: 1 + 0.06 * links,
+    agilityAdd: 0.03 * links,
+    wildnessCut: 0.05 * links,
+    label: links ? `LANTERN CHAIN x${links} \u00b7 NEXT GATE +${links * 6}%` : "NO LANTERN CHAIN",
+  };
+}
+export function lanternChainStep(chain = 0, event) {
+  if (event === "wake") return Math.min(LANTERN_MAX, (chain || 0) + 1);
+  if (event === "miss" || event === "tear" || event === "valley") return 0;
+  return Math.min(LANTERN_MAX, Math.max(0, chain || 0)); // hit/half/near keep it lit
+}
+
 export function judgeGate(gate, plane, shadowX, sharpness, fragments = null) {
   const handling = plane.handling || handlingProfile(plane, plane.sunStep ?? 6);
-  sharpness = sharpness * handling.precisionMul;
+  sharpness = sharpness * handling.precisionMul * lanternBonus(plane.lanternChain).gateMul;
   const r = gate.radius * sharpness;
   // Torn: either fragment can land the gate, but the tear itself costs aim:
   // the winning fragment's error carries a fixed penalty, so two chances
@@ -132,17 +156,18 @@ export function handlingProfile(plane, sunStep = 6) {
   const torn = !!plane.torn;
   const precisionMul = Math.min(1.35, Math.max(0.68,
     0.84 + 0.38 * long + 0.04 * weight - 0.06 * wild - (torn ? 0.10 : 0)));
+  const lantern = lanternBonus(plane.lanternChain);
   const agilityMul = Math.min(1.42, Math.max(0.46,
-    1.18 - 0.36 * long - 0.04 * weight + 0.05 * wild + (torn ? 0.08 : 0)));
+    1.18 - 0.36 * long - 0.04 * weight + 0.05 * wild + (torn ? 0.08 : 0) + lantern.agilityAdd));
   const climbMul = Math.min(1.25, Math.max(0.55,
     1.08 - 0.26 * long - 0.03 * weight + 0.04 * wild));
   const wildness = Math.min(1.8, Math.max(0.05,
-    0.12 + 0.78 * (1 - long) + 0.20 * wild + (torn ? 0.45 : 0)));
+    0.12 + 0.78 * (1 - long) + 0.20 * wild + (torn ? 0.45 : 0) - lantern.wildnessCut));
   const label = torn ? "TORN \u00b7 WILD"
     : long >= 0.62 ? "LONG \u00b7 PRECISE \u00b7 HEAVY"
     : long <= 0.30 ? "SHORT \u00b7 AGILE \u00b7 WILD"
     : "MID \u00b7 BALANCED";
-  return { length, long, weight, wild, precisionMul, agilityMul, climbMul, wildness, label };
+  return { length, long, weight, wild, precisionMul, agilityMul, climbMul, wildness, label, lantern };
 }
 
 export function stepFlight(plane, input, dt, airframe, wind, gust, sunStep = 6) {

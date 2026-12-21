@@ -2,7 +2,7 @@
 // shadow, gates ahead, and a dense instrument HUD. Everything is drawn from
 // live game state; screenshots are real frames of this code.
 import { AIRFRAMES, FEATS, GATE_TYPES, SUN_STEPS, VALLEYS } from "./config.js";
-import { kiteAt, kiteShadeX, riverXAt, handlingProfile } from "./physics.js";
+import { kiteAt, kiteShadeX, lanternBonus, riverXAt, handlingProfile } from "./physics.js";
 
 export function panel(ctx, x, y, w, h, alpha = 0.72) {
   ctx.save();
@@ -370,8 +370,71 @@ function drawFarmsteads(ctx, state, W, H) {
       ctx.quadraticCurveTo(houseW * 0.42, -houseH - 34 * s, houseW * 0.3 + Math.sin(state.time * 2 + farm.phase) * 6 * s, -houseH - 52 * s);
       ctx.stroke();
     }
+    // Emotional stakes, readable in one glance: asleep = still waiting for
+    // your shadow before noon; woken = a lantern lit for you on the yard.
+    if (s > 0.30 && farm.rel < 1000) {
+      text(ctx, farm.woken ? "LANTERN LIT FOR YOU" : "WAITING FOR YOUR SHADOW",
+        0, -houseH - 34 * s, Math.max(11, 17 * s), farm.woken ? "#ffd166" : "#cfd2ff", "center", 900);
+    }
+    if (farm.woken) {
+      const flicker = 0.85 + Math.sin(state.time * 7 + farm.phase) * 0.15;
+      const glow = ctx.createRadialGradient(houseW * 0.85, -houseH * 0.9, 2, houseW * 0.85, -houseH * 0.9, 34 * s * flicker);
+      glow.addColorStop(0, "rgba(255,220,140,0.95)");
+      glow.addColorStop(1, "rgba(255,180,84,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(houseW * 0.85, -houseH * 0.9, 34 * s * flicker, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff3c4";
+      ctx.beginPath(); ctx.arc(houseW * 0.85, -houseH * 0.9, Math.max(2.5, 6 * s), 0, Math.PI * 2); ctx.fill();
+    }
     ctx.restore();
   }
+}
+
+// LANTERN CHAIN: glowing lanterns strung in an arc from every woken
+// farmstead toward the next gate — the valley literally lights her way,
+// and the ring at the end of the chain is wider (+6% per link, physics).
+function drawLanternChain(ctx, state, W, H) {
+  const chain = state.lanternChain || 0;
+  if (!chain || !state.nextGate) return;
+  const gate = state.nextGate;
+  const gateRel = gate.dist - state.plane.dist;
+  if (gateRel < -60 || gateRel > 2300) return;
+  const end = project(state, W, H, gate.x, Math.max(0, gateRel));
+  const woken = state.world.farmsteads.filter((f) => f.woken);
+  ctx.save();
+  for (const farm of woken) {
+    const rel = farm.dist - state.plane.dist;
+    const start = project(state, W, H, farm.x, Math.max(0, rel));
+    const lift = Math.min(190, 60 + Math.abs(end.x - start.x) * 0.22);
+    const midX = (start.x + end.x) / 2;
+    const midY = Math.min(start.y, end.y) - lift;
+    ctx.strokeStyle = "rgba(255,209,102,0.55)";
+    ctx.lineWidth = 3.2;
+    ctx.setLineDash([2, 7]);
+    ctx.beginPath();
+    ctx.moveTo(start.x, start.y - 30 * start.t * (H / 480));
+    ctx.quadraticCurveTo(midX, midY, end.x, end.y - 26 * end.t * (H / 480));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Lanterns along the arc, one glowing bead per link-step.
+    for (let i = 1; i <= 7; i++) {
+      const u = i / 8;
+      const bx = (1 - u) * (1 - u) * start.x + 2 * (1 - u) * u * midX + u * u * end.x;
+      const by = (1 - u) * (1 - u) * (start.y - 30 * start.t * (H / 480))
+        + 2 * (1 - u) * u * midY + u * u * (end.y - 26 * end.t * (H / 480));
+      const r = 7 + Math.sin(state.time * 6 + i * 1.3 + farm.phase) * 1.6;
+      const glow = ctx.createRadialGradient(bx, by, 1, bx, by, r * 3.4);
+      glow.addColorStop(0, "rgba(255,226,150,0.95)");
+      glow.addColorStop(1, "rgba(255,180,84,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(bx, by, r * 3.4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff3c4";
+      ctx.beginPath(); ctx.arc(bx, by, r * 0.55, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  text(ctx, lanternBonus(chain).label, end.x, end.y - 64 * end.t * (H / 480) - 18,
+    15, "#ffd166", "center", 900);
+  ctx.restore();
 }
 
 function drawGate(ctx, state, W, H, gate) {
@@ -770,10 +833,10 @@ function drawHUD(ctx, state, W, H) {
   const dawnMin = Math.max(0, state.dawnLeft);
   text(ctx, state.combo > 1 ? `COMBO x${state.combo}` : "combo ready", W - 24, 50, 13,
     state.combo > 1 ? "#ff5d8f" : "#cfd2ff", "right", 800);
-  text(ctx, `dawn ${Math.floor(dawnMin / 60)}:${String(Math.floor(dawnMin % 60)).padStart(2, "0")}`,
+  text(ctx, `NOON IN ${Math.floor(dawnMin / 60)}:${String(Math.floor(dawnMin % 60)).padStart(2, "0")} — shadow dies`,
     W - 312, 50, 12, "#ffe9bd", "left", 800);
   // Right rail, four lines: contract, farmsteads, feats, shade charge.
-  panel(ctx, W - 262, 76, 250, 132);
+  panel(ctx, W - 262, 76, 250, 158);
   text(ctx, "CONTRACT", W - 248, 92, 12, "#ffd166", "left", 900);
   text(ctx, valley.contract, W - 248, 110, 12, "#ffffff", "left", 700);
   text(ctx, `${Math.min(state.contractCount, valley.contractNeed)}/${valley.contractNeed} · ${valley.town}`,
@@ -797,7 +860,11 @@ function drawHUD(ctx, state, W, H) {
   }
   text(ctx, `FEATS ${state.feats.size}/${FEATS.length}${state.lastFeat ? ` · ★ ${state.lastFeat}` : ""}`,
     W - 248, 166, 12, "#ffe9bd", "left", 800);
-  bar(ctx, W - 248, 192, 222, 10, (state.shadeCharge || 0) / 100,
+  text(ctx, (state.lanternChain || 0) > 0
+    ? `LANTERN CHAIN x${state.lanternChain} · NEXT GATE +${state.lanternChain * 6}%`
+    : `LANTERN CHAIN DARK · ${18 - state.farmWoken} still waiting`,
+    W - 248, 184, 11.5, (state.lanternChain || 0) > 0 ? "#ffd166" : "#8a86a8", "left", 900);
+  bar(ctx, W - 248, 212, 222, 10, (state.shadeCharge || 0) / 100,
     state.inShade ? "#7CFC9A" : "#8f9bff", "KITE SHADE CHARGE",
     state.torn ? "full = mend" : `${Math.round(state.shadeCharge || 0)}%`);
   // Bottom-left bars: throttle, fuel, hull.
@@ -886,6 +953,7 @@ export function drawScene(ctx, state, W, H) {
   const upcoming = state.world.gates.filter((g) => !g.judged).slice(0, 2);
   const gates = [...upcoming].sort((a, b) => b.dist - a.dist);
   for (const gate of gates) drawGate(ctx, state, W, H, gate);
+  drawLanternChain(ctx, state, W, H);
   drawKites(ctx, state, W, H);
   drawPlaneAndShadow(ctx, state, W, H);
   drawParticles(ctx, state);

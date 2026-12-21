@@ -1,10 +1,10 @@
-# LONGSHADOW — every dawn gate you thread makes her shadow heavier, every tear in it makes her wild · 36 gates × 12 suns × 3 airframes = 1,296 dawn runs · 18 farmsteads · 27 feats
+# LONGSHADOW — eighteen farmsteads wait for your shadow before noon takes it, and every one you wake lights a lantern chain that widens the next gate · 36 gates × 12 suns × 3 airframes = 1,296 dawn runs · 18 farmsteads · 28 feats
 
 [![make.fun](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/Muspinku/makefun-longshadow-flight/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261220-1200/Muspinku/makefun-longshadow-flight/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
 
-**Land your shadow in the ring before the sun takes it away.**
+**Eighteen farmsteads are waiting for your shadow. At noon it dies.**
 
 A dawn flight game for [make.fun](https://make.fun/bounty/best-flight-game-20261220-1200).
 You do not aim the aircraft at the ground rings — you aim its **shadow**.
@@ -21,9 +21,16 @@ either side of the ring and the aircraft keeps sliding toward the shadow
 side. Mend it by skimming low over the river mist, or by threading an air
 ring — until then, every gate is flown with a ripped shadow.
 
-**Wake the farmsteads.** 18 farmsteads sleep across the six valleys. Sweep
-your shadow (or either torn fragment) across one and its windows light:
-+75 points, one more household awake before noon.
+**Wake the farmsteads — they light lanterns for you.** 18 farmsteads wait
+across the six valleys for the shadow that wakes them before noon takes
+it away. Sweep your shadow (or either torn fragment) across one and its
+windows light: +75 points, and the family hangs a lantern on a chain
+strung toward the next gate. Each link (up to 3 per valley) **widens the
+next gate's ring by 6%** and its warm updraft steadies her — agility up,
+wildness down. Miss a gate or tear the shadow and the chain goes dark
+behind you; a new valley starts dark and waiting again. The HUD counts
+down to noon the whole way: when it hits zero, the shadow dies and
+whoever is still asleep stays asleep.
 
 **Park your shadow in a kite's shade.** 12 dawn kites circle the valley
 thermals, two per valley, and each throws a moving shade disc on the fields
@@ -41,7 +48,8 @@ the next twin gate flown whole: the kites are a route, not decoration.
 - **18 farmsteads to wake** — 3 per valley, woken by your shadow crossing them
 - **3 airframes** — Kestrel (balanced), Albatross (slow, razor shadow), Dart (fast, blurry)
 - **12 sun angles** — the aim point moves all game long
-- **27 feats**, per-valley contracts, refit choices between valleys
+- **28 feats**, per-valley contracts, refit choices between valleys
+- **Lantern chains** — woken farmsteads light your way: +6% gate width per link, broken by a miss or a tear
 - Torn-shadow handling, towers, bird flocks, cloud banks, gusts, fuel, hull, dawn clock
 - Procedural WebAudio engine/wind/chimes; no assets, no network
 

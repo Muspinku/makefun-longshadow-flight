@@ -1,7 +1,7 @@
 // LONGSHADOW content tables. Every number in the entry title is counted from
 // these tables: 6 valleys x 6 gates = 36 dawn gates, 6 valleys x 2 dawn
 // kites = 12 shade kites, 6 valleys x 3 farmsteads = 18 farmsteads to wake,
-// 3 airframes, 12 sun angle steps across the dawn, 27 feats.
+// 3 airframes, 12 sun angle steps across the dawn, 28 feats.
 
 export const SUN_STEPS = 12; // sun climbs one step every half valley
 export const GATES_PER_VALLEY = 6;
@@ -75,7 +75,7 @@ export const FEATS = [
   "Bell Ringer", "Noonshadow", "Untouched Valley", "Fuel Miser",
   "Torn Shadow", "Cloud Blind", "Tower Grazer", "Shadow Mended",
   "Perfect Valley", "Shadow Sniper", "Full Dawn",
-  "Shade Lock", "Kite Shepherd", "Eclipse Mend",
+  "Shade Lock", "Kite Shepherd", "Eclipse Mend", "Lantern Chain",
 ];
 
 export const UPGRADES = [

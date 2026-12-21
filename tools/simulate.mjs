@@ -7,7 +7,8 @@
 // mist to mend, and farmsteads wake when the shadow sweeps across them.
 import { AIRFRAMES, FEATS, SUN_STEPS, VALLEYS } from "../game/src/config.js";
 import {
-  canMendOverRiver, gustAt, judgeGate, kiteShadeX, riverXAt, shadeChargeStep,
+  canMendOverRiver, gustAt, judgeGate, kiteShadeX, lanternBonus, lanternChainStep,
+  riverXAt, shadeChargeStep,
   shadeLock, shadowFragments, shadowLateral, shadowOffset, shadowSharpness,
   handlingProfile, stepFlight, tornSpread,
 } from "../game/src/physics.js";
@@ -18,13 +19,14 @@ function flyDawn(policy) {
   let hits = 0, halves = 0, nears = 0, misses = 0, hull = frame.hull;
   let tornEvents = 0, mends = 0, farmWoken = 0, tornSteps = 0;
   let shadeSteps = 0, shadeCharge = 0, shadeMends = 0, wasInShade = false, shadeLocks = 0;
+  let lanternLit = 0, lanternBest = 0, lanternBreaks = 0, lanternGateBonus = 0;
   for (let v = 0; v < VALLEYS.length; v++) {
     const valley = VALLEYS[v];
     const world = buildValley(v);
     const plane = {
       x: 0, alt: 240, speed: 118, heading: 82, bank: 0, pitchVis: 0,
       throttle: 0.62, dist: 0, flaring: false, rudderBonus: 1, engineBonus: 1,
-      torn: false, tornSide: valley.sunDir,
+      torn: false, tornSide: valley.sunDir, lanternChain: 0, // new valley starts dark
     };
     let tearCooldown = 0;
     let wasInCloud = false;
@@ -34,6 +36,8 @@ function flyDawn(policy) {
       if (plane.torn || tearCooldown > 0) return;
       plane.torn = true;
       plane.tornSide = valley.sunDir;
+      if (plane.lanternChain > 0) lanternBreaks++;
+      plane.lanternChain = lanternChainStep(plane.lanternChain, "tear");
       tornEvents++;
     };
     const mend = () => {
@@ -104,6 +108,9 @@ function flyDawn(policy) {
           && frags.some((f) => Math.abs(f - farm.x) <= 0.30)) {
           farm.woken = true;
           farmWoken++;
+          plane.lanternChain = lanternChainStep(plane.lanternChain, "wake");
+          lanternLit++;
+          lanternBest = Math.max(lanternBest, plane.lanternChain);
         }
       }
       const kiteShades = world.kites
@@ -124,7 +131,12 @@ function flyDawn(policy) {
           g.judged = true;
           const shadowX = shadowLateral(plane.x, plane.alt, sunStep, valley.sunDir);
           const sharp = shadowSharpness(plane.alt, frame.shadowSharp, 0, inCloud, false, plane.torn, inShade);
+          if (plane.lanternChain > 0) lanternGateBonus++;
           const verdict = judgeGate(g, plane, shadowX, sharp, frags);
+          if (verdict.result === "miss") {
+            if (plane.lanternChain > 0) lanternBreaks++;
+            plane.lanternChain = lanternChainStep(plane.lanternChain, "miss");
+          }
           if (verdict.result === "hit") {
             hits++;
             if (g.type === "air" && plane.torn) mend();
@@ -135,7 +147,7 @@ function flyDawn(policy) {
       }
     }
   }
-  return { hits, halves, nears, misses, hull, tornEvents, mends, farmWoken, tornSteps, shadeSteps, shadeLocks, shadeMends };
+  return { hits, halves, nears, misses, hull, tornEvents, mends, farmWoken, tornSteps, shadeSteps, shadeLocks, shadeMends, lanternLit, lanternBest, lanternBreaks, lanternGateBonus };
 }
 
 // Mechanism proof, independent of whether the autopilot happens to tear:
@@ -198,7 +210,7 @@ console.log("plane-aim policy: ", JSON.stringify(planeAim), "/ 36 gates");
 console.log("lazy policy:      ", JSON.stringify(lazy), "/ 36 gates");
 console.log("torn scenario:    ", JSON.stringify(scenario));
 console.log("shade scenario:   ", JSON.stringify(shade));
-if (totalGates() !== 36 || totalFarmsteads() !== 18 || totalKites() !== 12 || FEATS.length !== 27) {
+if (totalGates() !== 36 || totalFarmsteads() !== 18 || totalKites() !== 12 || FEATS.length !== 28) {
   console.error("FAIL: title numbers must match the content tables");
   process.exit(1);
 }
@@ -214,6 +226,34 @@ if (!scenario.mendable || scenario.highAboveRiver) {
 if (shadowAim.tornEvents < 1) { console.error("FAIL: shadow never tears in a flown dawn"); process.exit(1); }
 if (shadowAim.mends < 1) { console.error("FAIL: torn shadow never mends in a flown dawn"); process.exit(1); }
 if (shadowAim.farmWoken < 4) { console.error("FAIL: shadow-aim dawn wakes too few farmsteads"); process.exit(1); }
+// V6 lantern chain: pure-function proof + flown-dawn proof.
+const lb0 = lanternBonus(0), lb3 = lanternBonus(3), lb9 = lanternBonus(9);
+if (lb0.gateMul !== 1 || Math.abs(lb3.gateMul - 1.18) > 1e-9 || lb9.links !== 3) {
+  console.error("FAIL: lantern gate bonus must be +6%/link capped at 3 links"); process.exit(1);
+}
+if (lanternChainStep(0, "wake") !== 1 || lanternChainStep(3, "wake") !== 3
+  || lanternChainStep(2, "miss") !== 0 || lanternChainStep(2, "tear") !== 0
+  || lanternChainStep(2, "hit") !== 2 || lanternChainStep(2, "valley") !== 0) {
+  console.error("FAIL: lantern chain transitions wake/hit/miss/tear/valley"); process.exit(1);
+}
+const gateProbe = { type: "shadow", x: 0, alt: 250, radius: 0.17 };
+const darkPlane = { x: 0, alt: 250, weight: 0, wild: 0, torn: false, lanternChain: 0 };
+const litPlane = { ...darkPlane, lanternChain: 3 };
+// Shadow error between the dark ring and the lantern-widened ring.
+const errX = 0.17 * 1.09;
+if (judgeGate(gateProbe, darkPlane, errX, 1, [errX]).result === "hit"
+  || judgeGate(gateProbe, litPlane, errX, 1, [errX]).result !== "hit") {
+  console.error("FAIL: a 3-link lantern chain must widen the next gate into a hit"); process.exit(1);
+}
+const darkH = handlingProfile({ ...darkPlane, alt: 300 }, 3);
+const litH = handlingProfile({ ...litPlane, alt: 300 }, 3);
+if (!(litH.agilityMul > darkH.agilityMul && litH.wildness < darkH.wildness)) {
+  console.error("FAIL: lantern updraft must steady handling (agility up, wildness down)"); process.exit(1);
+}
+if (shadowAim.lanternLit < 4 || shadowAim.lanternBest < 2 || shadowAim.lanternGateBonus < 1) {
+  console.error("FAIL: flown dawn must light lantern chains and spend them on gates"); process.exit(1);
+}
+console.log(`lantern chain: lit ${shadowAim.lanternLit}, best x${shadowAim.lanternBest}, breaks ${shadowAim.lanternBreaks}, gates flown with bonus ${shadowAim.lanternGateBonus}, gateMul x3=${lb3.gateMul.toFixed(2)}`);
 if (shade.shadeTravel < 0.1) { console.error("FAIL: kite shade must sweep as the kite circles"); process.exit(1); }
 if (!shade.parked || shade.outside) { console.error("FAIL: shade lock must trigger inside the disc and only there"); process.exit(1); }
 if (shade.sharpRatio < 1.4) { console.error("FAIL: shade lock must sharpen the shadow"); process.exit(1); }
@@ -311,4 +351,4 @@ if (dawnRuns !== 1296) {
 console.log(`dawn runs: ${dawnRuns} flown+judged (36 gates x 12 sun x 3 airframes), hits ${dawnHits} (${(100 * dawnHits / dawnRuns).toFixed(1)}%)`);
 console.log(`handling: LONG precision ${longP.precisionMul.toFixed(2)}x agility ${longP.agilityMul.toFixed(2)}x wild ${longP.wildness.toFixed(2)}x | TORN/SHORT precision ${shortP.precisionMul.toFixed(2)}x agility ${shortP.agilityMul.toFixed(2)}x wild ${shortP.wildness.toFixed(2)}x`);
 console.log(`shadow gates ${shadowHits}/${shadowRuns} hit across all sun angles; roll response wild ${wildX.toFixed(3)} vs heavy ${heavyX.toFixed(3)}`);
-console.log("PASS: shadow aiming wins, gates reachable, hull survives, torn shadow + farmstead wakes, kite shade, handling trade-off (long=precise/heavy, short/torn=agile/wild), 1,296 dawn runs flown+judged");
+console.log("PASS: shadow aiming wins, gates reachable, hull survives, torn shadow + farmstead wakes, kite shade, handling trade-off (long=precise/heavy, short/torn=agile/wild), lantern chain (+6%/link gate width, breaks on miss/tear), 1,296 dawn runs flown+judged");
