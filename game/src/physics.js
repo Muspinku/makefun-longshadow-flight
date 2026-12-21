@@ -46,14 +46,49 @@ export function canMendOverRiver(plane) {
 }
 
 // A high plane casts a big, pale, forgiving shadow; a low plane a small,
-// dark, precise one. Sharpness scales the gate radius that counts.
-export function shadowSharpness(alt, airframeSharp, lensBonus, inCloud, flaring, torn = false) {
+// dark, precise one. Sharpness scales the gate radius that counts. Parking
+// your shadow inside a dawn kite's shade (shade lock, below) sharpens it
+// just like a flare, without bleeding speed.
+export function shadowSharpness(alt, airframeSharp, lensBonus, inCloud, flaring, torn = false, inShade = false) {
   let s = airframeSharp + lensBonus;
   s *= 1.18 - (alt - ALT_MIN) / (ALT_MAX - ALT_MIN) * 0.42;
   if (inCloud) s *= 0.55;
   if (flaring) s *= 1.45;
+  if (inShade) s *= 1.45; // kite shade: a second shadow steadies the first
   if (torn) s *= 0.75; // a ripped shadow has soft, unreliable edges
   return Math.max(0.35, s);
+}
+
+// DAWN KITES: 12 raptors circle the valley thermals, two per valley. A kite
+// obeys the same sun as you, so its ground shade is thrown sideways exactly
+// like your shadow and sweeps as it circles. The chain a pilot flies:
+// sun angle -> kite shade position -> park your shadow in it (SHADE LOCK)
+// -> sharpness up + shade charge fills -> a full charge stitches a torn
+// shadow whole again, no river detour needed.
+export function kiteAt(kite, time) {
+  return {
+    x: kite.x + Math.sin(time * 0.45 + kite.phase) * kite.orbit,
+    alt: kite.alt + Math.cos(time * 0.45 + kite.phase) * 34,
+  };
+}
+
+export function kiteShadeX(kite, time, sunStep, sunDir) {
+  const k = kiteAt(kite, time);
+  return shadowLateral(k.x, k.alt, sunStep, sunDir);
+}
+
+export const SHADE_RADIUS = 0.22;
+
+// True when any shadow fragment sits inside any kite's ground shade.
+export function shadeLock(fragments, kiteShadeXs) {
+  return fragments.some((f) => kiteShadeXs.some((s) => Math.abs(f - s) <= SHADE_RADIUS));
+}
+
+// Shade charge: fills in about three seconds of lock, drains slowly out of
+// it, so a pilot can hop kite to kite across a valley.
+export function shadeChargeStep(charge, inShade, dt) {
+  const next = charge + (inShade ? 34 : -6) * dt;
+  return Math.max(0, Math.min(100, next));
 }
 
 export function judgeGate(gate, plane, shadowX, sharpness, fragments = null) {

@@ -7,15 +7,17 @@
 // mist to mend, and farmsteads wake when the shadow sweeps across them.
 import { AIRFRAMES, FEATS, VALLEYS } from "../game/src/config.js";
 import {
-  canMendOverRiver, gustAt, judgeGate, riverXAt, shadowFragments,
-  shadowLateral, shadowOffset, shadowSharpness, stepFlight, tornSpread,
+  canMendOverRiver, gustAt, judgeGate, kiteShadeX, riverXAt, shadeChargeStep,
+  shadeLock, shadowFragments, shadowLateral, shadowOffset, shadowSharpness,
+  stepFlight, tornSpread,
 } from "../game/src/physics.js";
-import { buildValley, totalFarmsteads, totalGates } from "../game/src/world.js";
+import { buildValley, totalFarmsteads, totalGates, totalKites } from "../game/src/world.js";
 
 function flyDawn(policy) {
   const frame = AIRFRAMES[0];
   let hits = 0, halves = 0, nears = 0, misses = 0, hull = frame.hull;
   let tornEvents = 0, mends = 0, farmWoken = 0, tornSteps = 0;
+  let shadeSteps = 0, shadeCharge = 0, shadeMends = 0, wasInShade = false, shadeLocks = 0;
   for (let v = 0; v < VALLEYS.length; v++) {
     const valley = VALLEYS[v];
     const world = buildValley(v);
@@ -104,12 +106,24 @@ function flyDawn(policy) {
           farmWoken++;
         }
       }
+      const kiteShades = world.kites
+        .filter((kite) => Math.abs(kite.dist - plane.dist) < 480)
+        .map((kite) => kiteShadeX(kite, time, sunStep, valley.sunDir));
+      const inShade = shadeLock(frags, kiteShades);
+      if (inShade) shadeSteps++;
+      if (inShade && !wasInShade) shadeLocks++;
+      wasInShade = inShade;
+      shadeCharge = shadeChargeStep(shadeCharge, inShade, dt);
+      if (shadeCharge >= 100) {
+        shadeCharge = 0;
+        if (plane.torn) { shadeMends++; mend(); }
+      }
       if (plane.torn && canMendOverRiver(plane)) mend();
       for (const g of world.gates) {
         if (!g.judged && prev < g.dist && plane.dist >= g.dist) {
           g.judged = true;
           const shadowX = shadowLateral(plane.x, plane.alt, sunStep, valley.sunDir);
-          const sharp = shadowSharpness(plane.alt, frame.shadowSharp, 0, inCloud, false, plane.torn);
+          const sharp = shadowSharpness(plane.alt, frame.shadowSharp, 0, inCloud, false, plane.torn, inShade);
           const verdict = judgeGate(g, plane, shadowX, sharp, frags);
           if (verdict.result === "hit") {
             hits++;
@@ -121,7 +135,7 @@ function flyDawn(policy) {
       }
     }
   }
-  return { hits, halves, nears, misses, hull, tornEvents, mends, farmWoken, tornSteps };
+  return { hits, halves, nears, misses, hull, tornEvents, mends, farmWoken, tornSteps, shadeSteps, shadeLocks, shadeMends };
 }
 
 // Mechanism proof, independent of whether the autopilot happens to tear:
@@ -149,19 +163,42 @@ function tornScenario() {
   return { pullDrift: +pullDrift.toFixed(3), separation: +separation.toFixed(3), mendable, highAboveRiver };
 }
 
+// Shade-lock proof: a kite's shade moves as it circles, a shadow parked in
+// it locks and sharpens, and three seconds of lock fills the mend charge.
+function shadeScenario() {
+  const kite = buildValley(1).kites[0];
+  const shadeA = kiteShadeX(kite, 2, 3, -1);
+  const shadeB = kiteShadeX(kite, 6, 3, -1);
+  const parked = shadeLock([shadeA], [shadeA]);
+  const outside = shadeLock([shadeA + 0.8], [shadeA]);
+  const sharpOut = shadowSharpness(300, 1, 0, false, false, false, false);
+  const sharpIn = shadowSharpness(300, 1, 0, false, false, false, true);
+  let charge = 0;
+  for (let i = 0; i < 90; i++) charge = shadeChargeStep(charge, true, 1 / 30);
+  let drained = charge;
+  for (let i = 0; i < 90; i++) drained = shadeChargeStep(drained, false, 1 / 30);
+  return {
+    shadeTravel: +Math.abs(shadeB - shadeA).toFixed(3), parked, outside,
+    sharpRatio: +(sharpIn / sharpOut).toFixed(2), charge: Math.round(charge),
+    drained: Math.round(drained),
+  };
+}
+
 const shadowAim = flyDawn("shadow-aim");
 const planeAim = flyDawn("plane-aim");
 const lazy = flyDawn("lazy");
 const scenario = tornScenario();
+const shade = shadeScenario();
 console.log("content counts:    ", JSON.stringify({
-  gates: totalGates(), farmsteads: totalFarmsteads(), valleys: VALLEYS.length,
+  gates: totalGates(), farmsteads: totalFarmsteads(), kites: totalKites(), valleys: VALLEYS.length,
   airframes: AIRFRAMES.length, feats: FEATS.length,
 }));
 console.log("shadow-aim policy:", JSON.stringify(shadowAim), "/ 36 gates");
 console.log("plane-aim policy: ", JSON.stringify(planeAim), "/ 36 gates");
 console.log("lazy policy:      ", JSON.stringify(lazy), "/ 36 gates");
 console.log("torn scenario:    ", JSON.stringify(scenario));
-if (totalGates() !== 36 || totalFarmsteads() !== 18 || FEATS.length !== 24) {
+console.log("shade scenario:   ", JSON.stringify(shade));
+if (totalGates() !== 36 || totalFarmsteads() !== 18 || totalKites() !== 12 || FEATS.length !== 27) {
   console.error("FAIL: title numbers must match the content tables");
   process.exit(1);
 }
@@ -177,4 +214,8 @@ if (!scenario.mendable || scenario.highAboveRiver) {
 if (shadowAim.tornEvents < 1) { console.error("FAIL: shadow never tears in a flown dawn"); process.exit(1); }
 if (shadowAim.mends < 1) { console.error("FAIL: torn shadow never mends in a flown dawn"); process.exit(1); }
 if (shadowAim.farmWoken < 4) { console.error("FAIL: shadow-aim dawn wakes too few farmsteads"); process.exit(1); }
-console.log("PASS: shadow aiming wins, gates reachable, hull survives, shadow tears and mends, farmsteads wake");
+if (shade.shadeTravel < 0.1) { console.error("FAIL: kite shade must sweep as the kite circles"); process.exit(1); }
+if (!shade.parked || shade.outside) { console.error("FAIL: shade lock must trigger inside the disc and only there"); process.exit(1); }
+if (shade.sharpRatio < 1.4) { console.error("FAIL: shade lock must sharpen the shadow"); process.exit(1); }
+if (shade.charge < 100 || shade.drained >= shade.charge) { console.error("FAIL: shade charge must fill in lock and drain out of it"); process.exit(1); }
+console.log("PASS: shadow aiming wins, gates reachable, hull survives, shadow tears and mends, farmsteads wake, kite shade locks and charges");

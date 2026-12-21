@@ -11,9 +11,9 @@ export function drawTitle(ctx, state, W, H) {
   text(ctx, "LONGSHADOW", W / 2, 58, 54, "#ffd166", "center", 900);
   text(ctx, "Land your shadow in the ring before the sun takes it away",
     W / 2, 96, 20, "#ffffff", "center", 700);
-  text(ctx, "36 Dawn Gates · 18 Farmsteads to Wake · 6 Valleys · 3 Airframes · 12 Sun Angles · 24 Feats",
+  text(ctx, "36 Dawn Gates · 12 Shade Kites · 18 Farmsteads · 6 Valleys · 3 Airframes · 12 Sun Angles · 27 Feats",
     W / 2, 120, 14.5, "#4cc9f0", "center", 800);
-  text(ctx, "Birds, towers and cloud banks can TEAR your shadow in two — mend it skimming the river mist",
+  text(ctx, "Park your shadow in a kite's shade to sharpen it — birds and towers can TEAR it in two",
     W / 2, 141, 13.5, "#ff8f8f", "center", 800);
   // Airframe cards; the selected one is lit.
   AIRFRAMES.forEach((frame, i) => {
@@ -87,6 +87,7 @@ export function drawResults(ctx, state, W, H) {
     ["Twin gates threaded", String(state.twinHit)],
     ["Best combo", `x${state.bestCombo}`],
     ["Shadow torn / mended", `${state.tornCount || 0} / ${state.mendCount || 0}`],
+    ["Kite shade locks / eclipse mends", `${state.shadeLocks || 0} / ${state.shadeMends || 0}`],
     ["Feats earned", `${state.feats.size} / ${FEATS.length}`],
     ["Valleys woken", `${state.valleysDone} / 6`],
   ];

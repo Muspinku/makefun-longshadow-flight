@@ -1,6 +1,6 @@
 // Deterministic valley generation: the same seed always lays out the same
 // 36 gates, towers, bird flocks and cloud banks, so a dawn can be learned.
-import { FARMSTEADS_PER_VALLEY, GATES_PER_VALLEY, VALLEYS } from "./config.js";
+import { FARMSTEADS_PER_VALLEY, GATES_PER_VALLEY, KITES_PER_VALLEY, VALLEYS } from "./config.js";
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -71,7 +71,26 @@ export function buildValley(valleyIndex, seed = 20261220) {
       woken: false, phase: farmRng() * Math.PI * 2,
     });
   }
-  return { gates, obstacles, scenery, farmsteads, length: dist + 700 };
+  // 2 dawn kites per valley, 12 across the dawn, on their own seed stream.
+  // Each kite circles a thermal anchor; its moving ground shade is where a
+  // pilot parks their own shadow to sharpen it (see physics shadeLock).
+  const kiteRng = mulberry32(seed + valleyIndex * 31337 + 91);
+  const kites = [];
+  for (let i = 0; i < KITES_PER_VALLEY; i++) {
+    kites.push({
+      index: i,
+      dist: Math.floor((dist + 700) * (0.34 + i * 0.42) + (kiteRng() * 2 - 1) * 300),
+      x: (kiteRng() * 2 - 1) * 0.55,
+      alt: 300 + Math.floor(kiteRng() * 80),
+      phase: kiteRng() * Math.PI * 2,
+      orbit: 0.24 + kiteRng() * 0.12,
+    });
+  }
+  return { gates, obstacles, scenery, farmsteads, kites, length: dist + 700 };
+}
+
+export function totalKites() {
+  return VALLEYS.length * KITES_PER_VALLEY;
 }
 
 export function totalGates() {

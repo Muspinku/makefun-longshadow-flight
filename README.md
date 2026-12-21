@@ -25,13 +25,23 @@ ring — until then, every gate is flown with a ripped shadow.
 your shadow (or either torn fragment) across one and its windows light:
 +75 points, one more household awake before noon.
 
+**Park your shadow in a kite's shade.** 12 dawn kites circle the valley
+thermals, two per valley, and each throws a moving shade disc on the fields
+under the same sun that throws yours. Slide your shadow inside a kite's
+shade for **SHADE LOCK**: your shadow sharpens like a flare without bleeding
+speed, and the shade charge fills. A full charge stitches a torn shadow
+whole again on the spot — or pays +150 if it was never torn. Sun angle →
+kite shade position → shade lock → sharpness and charge → eclipse mend →
+the next twin gate flown whole: the kites are a route, not decoration.
+
 ## Content
 
 - **36 dawn gates** across **6 valleys** (shadow gates, air rings, twin gates)
+- **12 shade kites** — 2 per valley; their moving shade sharpens and mends yours
 - **18 farmsteads to wake** — 3 per valley, woken by your shadow crossing them
 - **3 airframes** — Kestrel (balanced), Albatross (slow, razor shadow), Dart (fast, blurry)
 - **12 sun angles** — the aim point moves all game long
-- **24 feats**, per-valley contracts, refit choices between valleys
+- **27 feats**, per-valley contracts, refit choices between valleys
 - Torn-shadow handling, towers, bird flocks, cloud banks, gusts, fuel, hull, dawn clock
 - Procedural WebAudio engine/wind/chimes; no assets, no network
 
@@ -54,7 +64,7 @@ line is where the plane must sit for the shadow to land in the next ring.
 `node tools/simulate.mjs` flies the whole dawn headlessly with three
 policies and proves aiming the shadow beats aiming the plane, the gates
 are reachable, the hull survives, the shadow really tears and mends under
-the same rules the game uses, and farmsteads wake when the shadow crosses
-them.
+the same rules the game uses, farmsteads wake when the shadow crosses
+them, and a kite's shade really locks, sharpens and charges a mend.
 
 MIT licensed. Built for the make.fun flight game bounty.
