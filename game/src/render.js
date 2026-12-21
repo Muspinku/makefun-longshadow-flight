@@ -36,7 +36,7 @@ export function bar(ctx, x, y, w, h, frac, color, label, value) {
   const fw = Math.max(0, Math.min(1, frac)) * w;
   if (fw > 2) { ctx.beginPath(); ctx.roundRect(x, y, fw, h, h / 2); ctx.fill(); }
   ctx.restore();
-  text(ctx, label, x, y - 10, 10.5, "#ffe9bd", "left", 800);
+  text(ctx, label, x, y - 11, 10.5, "#ffe9bd", "left", 800);
   text(ctx, value, x + w, y - 9, 11, "#ffffff", "right", 800);
 }
 
@@ -507,13 +507,13 @@ function drawObstacles(ctx, state, W, H) {
 
 // Rear chase view of the aircraft; also used, flattened and darkened, as its
 // shadow silhouette on the fields below.
-export function drawPlaneShape(ctx, x, y, scale, bank, airframe, shadowMode, alpha, stretch = 1) {
+export function drawPlaneShape(ctx, x, y, scale, bank, airframe, shadowMode, alpha, stretch = 1, rotExtra = 0) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(bank * (shadowMode ? 0.25 : 0.55));
+  ctx.rotate(bank * (shadowMode ? 0.25 : 0.55) + rotExtra);
   // Shadow silhouettes stretch sideways along the sun's throw: at first
   // light the shadow is far longer than the aircraft that casts it.
-  ctx.scale(scale * stretch, scale * (shadowMode ? 0.44 : 1));
+  ctx.scale(scale * stretch, scale * (shadowMode ? 0.6 : 1));
   ctx.globalAlpha = alpha;
   const paint = shadowMode ? "#1d1836" : airframe.paint;
   const stripe = shadowMode ? "#1d1836" : airframe.stripe;
@@ -528,7 +528,7 @@ export function drawPlaneShape(ctx, x, y, scale, bank, airframe, shadowMode, alp
   ctx.fillRect(62, 4, 34, 5);
   // Fuselage.
   ctx.fillStyle = paint;
-  ctx.beginPath(); ctx.ellipse(0, 2, 17, 42, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 2, shadowMode ? 12.5 : 17, 42, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = stripe;
   ctx.beginPath(); ctx.ellipse(0, 16, 17, 7, 0, 0, Math.PI); ctx.fill();
   // Tailplane and fin.
@@ -659,41 +659,48 @@ function drawPlaneAndShadow(ctx, state, W, H) {
   // The long shadow itself: stretched hard sideways at first light, easing
   // toward the aircraft's own size as the sun climbs its 12 steps.
   const climb = Math.min(1, Math.max(0, state.sunStep / (SUN_STEPS - 1)));
-  const stretch = 1.72 - climb * 0.62;
+  const stretch = 1.92 - climb * 0.78;
+  // The throw is diagonal: at first light the shadow rakes long across the
+  // fields toward the viewer on the sun-opposite side, flattening by noon.
+  const shadowRot = valley.sunDir * 0.27 * (1 - climb * 0.55);
   const shadowScale = (0.74 + state.plane.alt / 430 * 0.28) * u;
   const shadowAlpha = Math.max(0.36, Math.min(0.70, 0.55 * state.sharpness));
   // Dark streak on the ground from beneath the plane to the shadow's tip,
   // so the throw reads even where the silhouette thins out.
-  ctx.save();
-  ctx.fillStyle = `rgba(29,24,54,${shadowAlpha * 0.6})`;
-  const tipX = sp.x + valley.sunDir * 120 * stretch * u;
-  ctx.beginPath();
-  ctx.moveTo(pp.x, sp.y - 10 * u);
-  ctx.lineTo(tipX, sp.y - 2 * u);
-  ctx.lineTo(tipX, sp.y + 5 * u);
-  ctx.lineTo(pp.x, sp.y + 13 * u);
-  ctx.closePath(); ctx.fill();
-  ctx.restore();
+  const tipX = sp.x + valley.sunDir * 132 * stretch * u * (1 - climb * 0.45);
+  const tipY = sp.y + 40 * u * (1 - climb * 0.6);
+  for (const [widen, aMul] of [[1.5, 0.24], [0.8, 0.5]]) {
+    ctx.save();
+    ctx.fillStyle = `rgba(29,24,54,${shadowAlpha * aMul})`;
+    ctx.beginPath();
+    ctx.moveTo(pp.x, sp.y - 13 * u * widen);
+    ctx.lineTo(tipX, tipY - 3 * u * widen);
+    ctx.lineTo(tipX + valley.sunDir * 26 * u, tipY + 4 * u);
+    ctx.lineTo(pp.x, sp.y + 15 * u * widen);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
   if (state.torn && fragScreen.length === 2) {
     // Two ripped halves, canted apart, wisps of shadow between them.
     fragScreen.forEach((fx, i) => {
-      const cant = (i === 0 ? -0.35 : 0.35) + state.plane.bank;
-      drawPlaneShape(ctx, fx, sp.y, shadowScale * 0.62, cant, airframe, true,
-        Math.min(0.9, shadowAlpha + 0.22), stretch * 0.8);
+      const cant = (i === 0 ? -0.5 : 0.5) + state.plane.bank;
+      drawPlaneShape(ctx, fx, sp.y, shadowScale * 0.9, cant, airframe, true,
+        Math.min(0.95, shadowAlpha + 0.32), stretch * 0.95,
+        (i === 0 ? -0.16 : 0.16));
     });
     ctx.save();
     ctx.strokeStyle = `rgba(29,24,54,${shadowAlpha})`;
-    ctx.lineWidth = 3;
-    ctx.setLineDash([3, 9]);
+    ctx.lineWidth = 5;
+    ctx.setLineDash([4, 7]);
     ctx.beginPath();
     ctx.moveTo(fragScreen[0] + 30 * u, sp.y - 4 * u);
-    ctx.quadraticCurveTo(sp.x, sp.y - 18 * u, fragScreen[1] - 30 * u, sp.y - 4 * u);
+    ctx.quadraticCurveTo(sp.x, sp.y - 26 * u, fragScreen[1] - 30 * u, sp.y - 4 * u);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
   } else {
     drawPlaneShape(ctx, sp.x, sp.y, shadowScale, state.plane.bank, airframe, true,
-      shadowAlpha, stretch);
+      Math.min(0.78, shadowAlpha + 0.1), stretch, shadowRot);
   }
   drawPlaneShape(ctx, pp.x, pp.y, 1.24 * u, state.plane.bank, airframe, false, 1);
   if (state.plane.flaring) {
@@ -774,13 +781,13 @@ function drawHUD(ctx, state, W, H) {
   text(ctx, `FARMSTEADS WOKEN ${state.farmWoken}/18`, W - 248, 150, 12, "#ffd166", "left", 900);
   // HANDLING TRADE-OFF panel: long = precise/heavy, short/torn = agile/wild.
   const handling = handlingProfile(state.plane, state.sunStep);
-  panel(ctx, 12, 76, 316, 146, 0.80);
+  panel(ctx, 12, 76, 316, 168, 0.80);
   text(ctx, "HANDLING TRADE-OFF", 24, 92, 12, "#cfd2ff", "left", 800);
   text(ctx, handling.label, 24, 114, 20, state.plane.torn ? "#ff8f8f" : "#ffd166", "left", 900);
-  bar(ctx, 24, 140, 292, 10, Math.min(1, handling.precisionMul / 1.35), "#7CFC9A", "PRECISION", `${handling.precisionMul.toFixed(2)}x`);
-  bar(ctx, 24, 164, 292, 10, Math.min(1, handling.agilityMul / 1.42), "#4cc9f0", "AGILITY", `${handling.agilityMul.toFixed(2)}x`);
-  bar(ctx, 24, 188, 292, 10, Math.min(1, handling.wildness / 1.8), "#ff8f8f", "WILDNESS", `${handling.wildness.toFixed(2)}x`);
-  text(ctx, `weight ${handling.weight}/8 from gates \u00b7 wild ${handling.wild}/6 from tears`, 24, 210, 11.5, "#ffe9bd", "left", 700);
+  bar(ctx, 24, 148, 292, 10, Math.min(1, handling.precisionMul / 1.35), "#7CFC9A", "PRECISION", `${handling.precisionMul.toFixed(2)}x`);
+  bar(ctx, 24, 178, 292, 10, Math.min(1, handling.agilityMul / 1.42), "#4cc9f0", "AGILITY", `${handling.agilityMul.toFixed(2)}x`);
+  bar(ctx, 24, 208, 292, 10, Math.min(1, handling.wildness / 1.8), "#ff8f8f", "WILDNESS", `${handling.wildness.toFixed(2)}x`);
+  text(ctx, `weight ${handling.weight}/8 from gates \u00b7 wild ${handling.wild}/6 from tears`, 24, 232, 11.5, "#ffe9bd", "left", 700);
 
   for (let i = 0; i < 3; i++) {
     ctx.save();
@@ -789,15 +796,15 @@ function drawHUD(ctx, state, W, H) {
     ctx.restore();
   }
   text(ctx, `FEATS ${state.feats.size}/${FEATS.length}${state.lastFeat ? ` · ★ ${state.lastFeat}` : ""}`,
-    W - 248, 170, 12, "#ffe9bd", "left", 800);
+    W - 248, 166, 12, "#ffe9bd", "left", 800);
   bar(ctx, W - 248, 192, 222, 10, (state.shadeCharge || 0) / 100,
     state.inShade ? "#7CFC9A" : "#8f9bff", "KITE SHADE CHARGE",
     state.torn ? "full = mend" : `${Math.round(state.shadeCharge || 0)}%`);
   // Bottom-left bars: throttle, fuel, hull.
-  panel(ctx, 12, H - 92, 250, 84);
-  bar(ctx, 24, H - 64, 226, 11, p.throttle, "#ffd166", "THROTTLE  R/F", `${Math.round(p.throttle * 100)}%`);
-  bar(ctx, 24, H - 40, 226, 11, state.fuel / state.fuelMax, "#4cc9f0", "FUEL", `${Math.max(0, Math.round(state.fuel))}`);
-  bar(ctx, 24, H - 18, 226, 11, state.hull / state.hullMax, state.hull < 30 ? "#ff4444" : "#7CFC9A",
+  panel(ctx, 12, H - 108, 250, 100);
+  bar(ctx, 24, H - 76, 226, 11, p.throttle, "#ffd166", "THROTTLE  R/F", `${Math.round(p.throttle * 100)}%`);
+  bar(ctx, 24, H - 46, 226, 11, state.fuel / state.fuelMax, "#4cc9f0", "FUEL", `${Math.max(0, Math.round(state.fuel))}`);
+  bar(ctx, 24, H - 16, 226, 11, state.hull / state.hullMax, state.hull < 30 ? "#ff4444" : "#7CFC9A",
     "HULL", `${Math.max(0, Math.round(state.hull))}`);
   // Bottom-center shadow alignment track: gate vs shadow vs ideal plane spot.
   const trackW = Math.min(560, W - 560);

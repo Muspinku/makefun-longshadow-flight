@@ -1,4 +1,4 @@
-# LONGSHADOW — Every dawn gate you thread makes her heavier, every tear makes her wild — 1,296 Dawn Runs
+# LONGSHADOW — every dawn gate you thread makes her shadow heavier, every tear in it makes her wild · 36 gates × 12 suns × 3 airframes = 1,296 dawn runs · 18 farmsteads · 27 feats
 
 [![make.fun](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/Muspinku/makefun-longshadow-flight/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
@@ -71,7 +71,7 @@ MIT licensed. Built for the make.fun flight game bounty.
 
 ## Handling trade-off (v4)
 
-Every dawn gate you thread makes her heavier; every tear makes her wild.
+Every dawn gate you thread makes her shadow heavier; every tear in it makes her wild.
 A **long shadow** (high, early sun) is precise but heavy: gate tolerance and
 shadow sharpness rise while bank/climb response falls. A **short shadow**
 (low, near noon) is agile but wild: she answers fast and wanders. Threading
@@ -81,7 +81,7 @@ shows the live trade-off: PRECISION / AGILITY / WILDNESS bars with weight
 (from gates) and wild (from tears). Torn shadows and farmstead wakes remain
 core systems: mend over the river, wake 18 farmsteads with your shadow.
 
-Scope, verified by `node tools/simulate.mjs`: **1,296 dawn runs** =
-36 gates (6 valleys x 6) x 12 sun angles x 3 airframes, each flown by the
+Scope, verified by `node tools/simulate.mjs`: **36 gates × 12 suns × 3 airframes = 1,296 dawn runs**
+(36 gates = 6 valleys x 6), each flown by the
 shadow-aiming autopilot and judged (957 hits, shadow gates 540/540), plus handling assertions (long vs
 short/torn precision, agility, wildness, and flown roll response).

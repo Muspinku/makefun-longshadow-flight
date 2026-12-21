@@ -9,9 +9,9 @@ export function drawTitle(ctx, state, W, H) {
   ctx.fillRect(0, 0, W, H);
   panel(ctx, W / 2 - 430, 20, 860, 134, 0.82);
   text(ctx, "LONGSHADOW", W / 2, 58, 54, "#ffd166", "center", 900);
-  text(ctx, "Every gate threaded makes her heavier — every tear makes her wild",
-    W / 2, 96, 20, "#ffffff", "center", 700);
-  text(ctx, "1,296 DAWN RUNS = 36 gates \u00d7 12 sun angles \u00d7 3 airframes \u00b7 18 farmsteads \u00b7 27 feats",
+  text(ctx, "Every dawn gate you thread makes her shadow heavier — every tear in it makes her wild",
+    W / 2, 96, 18.5, "#ffffff", "center", 700);
+  text(ctx, "36 gates \u00d7 12 suns \u00d7 3 airframes = 1,296 dawn runs \u00b7 18 farmsteads \u00b7 27 feats",
     W / 2, 120, 14.5, "#4cc9f0", "center", 800);
   text(ctx, "Long shadow: precise but heavy \u00b7 Short shadow: agile but wild \u00b7 mend tears to stitch her steady",
     W / 2, 141, 13.5, "#ff8f8f", "center", 800);
